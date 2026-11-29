@@ -1,6 +1,6 @@
 export type ThemeMode = 'paper' | 'charcoal';
 
-export type TabKey = 'vault' | 'qr' | 'ocr' | 'time' | 'expense' | 'settings';
+export type TabKey = 'vault' | 'qr' | 'ocr' | 'time' | 'expense';
 
 export type AccentColorId =
   | 'vermilion'
@@ -10,7 +10,14 @@ export type AccentColorId =
   | 'crimson'
   | 'indigo';
 
-export type FontFamilyId = 'vietnam' | 'mono' | 'system' | 'serif';
+export type FontFamilyId =
+  | 'momotrust'
+  | 'inter'
+  | 'jakarta'
+  | 'vietnam'
+  | 'mono'
+  | 'system'
+  | 'serif';
 
 export type FontScaleId = 'small' | 'normal' | 'large' | 'xlarge';
 
@@ -241,4 +248,11 @@ export interface ExpenseBudgetConfig {
   monthlyBudget: number;
   dailySafeLimitOverride: number; // 0 = auto calculate remaining / days left
   categoryLimits: Partial<Record<ExpenseCategoryId, number>>;
+}
+
+export interface QuickExpenseDraft {
+  id: string;
+  amount?: number;
+  category?: ExpenseCategoryId;
+  note?: string;
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -41,7 +41,11 @@ import {
   TimeListType,
   TimeTaskItem,
 } from '../types/app';
-import { getLocalDateKey } from '../engines/expenseEngine';
+import {
+  POMODORO_MODE_META,
+  PomodoroController,
+  formatPomodoroClock,
+} from '../hooks/usePomodoroTimer';
 import { TactileButton } from '../components/TactileButton';
 import { hapticSuccess, hapticTap } from '../services/haptics';
 
@@ -51,10 +55,10 @@ interface TimeScreenProps {
   theme: ThemePalette;
   settings: AppSettings;
   onUpdateSettings: (next: AppSettings) => void;
+  pomodoro: PomodoroController;
   pomodoroTasks: PomodoroTask[];
   onSavePomodoroTasks: (tasks: PomodoroTask[]) => void;
   pomodoroStats: PomodoroStats;
-  onSavePomodoroStats: (stats: PomodoroStats) => void;
   timeTasks: TimeTaskItem[];
   onSaveTimeTasks: (tasks: TimeTaskItem[]) => void;
   subjects: StudySubject[];
@@ -62,45 +66,14 @@ interface TimeScreenProps {
   onNotify: (msg: string) => void;
 }
 
-const MODE_PALETTE: Record<
-  PomodoroMode,
-  { cardBg: string; cardSub: string; label: string; prompt: string }
-> = {
-  focus: {
-    cardBg: '#B84A44',
-    cardSub: '#C95E58',
-    label: 'Pomodoro',
-    prompt: 'Giờ tập trung cao độ!',
-  },
-  short: {
-    cardBg: '#2F7A78',
-    cardSub: '#408F8C',
-    label: 'Nghỉ ngắn',
-    prompt: 'Thư giãn mắt và hít thở sâu',
-  },
-  long: {
-    cardBg: '#32638A',
-    cardSub: '#4478A1',
-    label: 'Nghỉ dài',
-    prompt: 'Nghỉ ngơi phục hồi năng lượng',
-  },
-};
-
-function formatClock(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
 export const TimeScreen = React.memo(function TimeScreen({
   theme,
   settings,
   onUpdateSettings,
+  pomodoro,
   pomodoroTasks,
   onSavePomodoroTasks,
   pomodoroStats,
-  onSavePomodoroStats,
   timeTasks,
   onSaveTimeTasks,
   subjects,
@@ -109,23 +82,21 @@ export const TimeScreen = React.memo(function TimeScreen({
 }: TimeScreenProps) {
   const [subTab, setSubTab] = useState<TimeSubTab>('pomodoro');
 
-  // --- POMODORO TIMER STATE ---
-  const focusSec = Math.max(1, settings.pomodoroMinutes || 25) * 60;
-  const shortSec = Math.max(1, settings.shortBreakMinutes || 5) * 60;
-  const longSec = Math.max(1, settings.longBreakMinutes || 15) * 60;
-
-  const getModeDuration = (m: PomodoroMode) =>
-    m === 'focus' ? focusSec : m === 'short' ? shortSec : longSec;
-
-  const [pomoMode, setPomoMode] = useState<PomodoroMode>('focus');
-  const [secondsLeft, setSecondsLeft] = useState<number>(focusSec);
-  const [running, setRunning] = useState(false);
-  const [cycleCount, setCycleCount] = useState(1);
-  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
-
-  const endTimeRef = useRef<number | null>(null);
-  const pomoModeRef = useRef<PomodoroMode>(pomoMode);
-  pomoModeRef.current = pomoMode;
+  const {
+    pomoMode,
+    secondsLeft,
+    progressPct,
+    running,
+    cycleCount,
+    activeTaskId,
+    activeTaskObj,
+    setActiveTaskId,
+    toggleStartPause,
+    resetTimer,
+    switchPomoMode,
+    completePhase,
+    startFocusTask,
+  } = pomodoro;
 
   // Pomodoro Add Task inline / Modal
   const [pomoTaskInput, setPomoTaskInput] = useState('');
@@ -144,120 +115,6 @@ export const TimeScreen = React.memo(function TimeScreen({
   const [cfgLongMin, setCfgLongMin] = useState(
     String(settings.longBreakMinutes || 15)
   );
-
-  // Keep refs updated for accurate completion handler inside interval
-  const statsRef = useRef(pomodoroStats);
-  statsRef.current = pomodoroStats;
-  const tasksRef = useRef(pomodoroTasks);
-  tasksRef.current = pomodoroTasks;
-  const activeTaskIdRef = useRef(activeTaskId);
-  activeTaskIdRef.current = activeTaskId;
-  const cycleRef = useRef(cycleCount);
-  cycleRef.current = cycleCount;
-
-  // Sync timer duration when idle and user updates settings
-  useEffect(() => {
-    if (!running && endTimeRef.current === null) {
-      setSecondsLeft(getModeDuration(pomoMode));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusSec, shortSec, longSec]);
-
-  const handlePhaseComplete = (finishedMode: PomodoroMode) => {
-    hapticSuccess();
-    setRunning(false);
-    endTimeRef.current = null;
-
-    if (finishedMode === 'focus') {
-      const todayKey = getLocalDateKey();
-      const prevStats = statsRef.current;
-      const focusMins = Math.max(1, Math.round(focusSec / 60));
-      const nextStats: PomodoroStats = {
-        todayDate: todayKey,
-        todayCount:
-          prevStats.todayDate === todayKey ? prevStats.todayCount + 1 : 1,
-        totalSessions: prevStats.totalSessions + 1,
-        totalMinutes: prevStats.totalMinutes + focusMins,
-      };
-      onSavePomodoroStats(nextStats);
-
-      if (activeTaskIdRef.current) {
-        onSavePomodoroTasks(
-          tasksRef.current.map((t) =>
-            t.id === activeTaskIdRef.current
-              ? { ...t, completedPomos: t.completedPomos + 1 }
-              : t
-          )
-        );
-      }
-
-      const nextCycle = cycleRef.current + 1;
-      setCycleCount(nextCycle);
-      const nextMode: PomodoroMode =
-        cycleRef.current % 4 === 0 ? 'long' : 'short';
-      setPomoMode(nextMode);
-      setSecondsLeft(getModeDuration(nextMode));
-      onNotify(
-        `Hoàn thành phiên #${cycleRef.current}! Chuyển sang ${MODE_PALETTE[nextMode].label}.`
-      );
-    } else {
-      setPomoMode('focus');
-      setSecondsLeft(focusSec);
-      onNotify('Hết giờ nghỉ — Sẵn sàng quay lại tập trung!');
-    }
-  };
-
-  useEffect(() => {
-    if (!running) return;
-    if (endTimeRef.current === null) {
-      endTimeRef.current = Date.now() + secondsLeft * 1000;
-    }
-
-    const id = setInterval(() => {
-      if (!endTimeRef.current) return;
-      const rem = Math.ceil((endTimeRef.current - Date.now()) / 1000);
-      if (rem <= 0) {
-        clearInterval(id);
-        handlePhaseComplete(pomoModeRef.current);
-      } else {
-        setSecondsLeft(rem);
-      }
-    }, 250);
-
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running]);
-
-  const switchPomoMode = (next: PomodoroMode) => {
-    hapticTap('light');
-    setRunning(false);
-    endTimeRef.current = null;
-    setPomoMode(next);
-    setSecondsLeft(getModeDuration(next));
-  };
-
-  const toggleStartPause = () => {
-    hapticTap('medium');
-    if (running) {
-      if (endTimeRef.current) {
-        setSecondsLeft(
-          Math.max(1, Math.ceil((endTimeRef.current - Date.now()) / 1000))
-        );
-      }
-      endTimeRef.current = null;
-      setRunning(false);
-    } else {
-      endTimeRef.current = Date.now() + Math.max(1, secondsLeft) * 1000;
-      setRunning(true);
-    }
-  };
-
-  const resetTimer = () => {
-    hapticTap('light');
-    setRunning(false);
-    endTimeRef.current = null;
-    setSecondsLeft(getModeDuration(pomoMode));
-  };
 
   const addPomoTask = () => {
     const title = pomoTaskInput.trim();
@@ -278,13 +135,10 @@ export const TimeScreen = React.memo(function TimeScreen({
     hapticSuccess();
   };
 
-  const totalDur = Math.max(1, getModeDuration(pomoMode));
-  const progressPct = Math.max(
-    0,
-    Math.min(100, ((totalDur - secondsLeft) / totalDur) * 100)
-  );
-  const modeStyle = MODE_PALETTE[pomoMode];
-  const activeTaskObj = pomodoroTasks.find((t) => t.id === activeTaskId);
+  const modeStyle =
+    pomoMode === 'focus'
+      ? { ...POMODORO_MODE_META.focus, cardBg: theme.accent }
+      : POMODORO_MODE_META[pomoMode];
 
   // --- TO-DO / NO-DO LIST STATE ---
   const [listFilter, setListFilter] = useState<'all' | TimeListType>('all');
@@ -335,19 +189,8 @@ export const TimeScreen = React.memo(function TimeScreen({
   };
 
   const handleSendTodoToPomo = (item: TimeTaskItem) => {
-    const pt: PomodoroTask = {
-      id: `pt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: item.title,
-      done: false,
-      estimatedPomos: item.priority === 'high' ? 3 : 2,
-      completedPomos: 0,
-      createdAt: Date.now(),
-    };
-    onSavePomodoroTasks([pt, ...pomodoroTasks]);
-    setActiveTaskId(pt.id);
+    startFocusTask(item.title, item.priority === 'high' ? 3 : 2, false);
     setSubTab('pomodoro');
-    hapticSuccess();
-    onNotify('Đã ghim nhiệm vụ sang Pomodoro');
   };
 
   // --- STUDY SUBJECTS & STRATEGY STATE ---
@@ -446,15 +289,13 @@ export const TimeScreen = React.memo(function TimeScreen({
     const f = Math.max(1, Math.min(120, Number(cfgFocusMin) || 25));
     const s = Math.max(1, Math.min(60, Number(cfgShortMin) || 5));
     const l = Math.max(1, Math.min(90, Number(cfgLongMin) || 15));
+    switchPomoMode(pomoMode);
     onUpdateSettings({
       ...settings,
       pomodoroMinutes: f,
       shortBreakMinutes: s,
       longBreakMinutes: l,
     });
-    setRunning(false);
-    endTimeRef.current = null;
-    setSecondsLeft((pomoMode === 'focus' ? f : pomoMode === 'short' ? s : l) * 60);
     setTimerSettingsOpen(false);
     hapticSuccess();
     onNotify('Đã cập nhật thời lượng Pomodoro');
@@ -474,7 +315,7 @@ export const TimeScreen = React.memo(function TimeScreen({
             {
               key: 'pomodoro',
               label: running
-                ? `POMO ${formatClock(secondsLeft)}`
+                ? `POMO ${formatPomodoroClock(secondsLeft)}`
                 : 'POMODORO',
             },
             {
@@ -620,7 +461,7 @@ export const TimeScreen = React.memo(function TimeScreen({
                           { opacity: active ? 1 : 0.78 },
                         ]}
                       >
-                        {MODE_PALETTE[m].label}
+                        {POMODORO_MODE_META[m].label}
                       </Text>
                     </Pressable>
                   );
@@ -629,7 +470,7 @@ export const TimeScreen = React.memo(function TimeScreen({
 
               {/* Big Tabular Digits */}
               <Text style={styles.pomoClockText}>
-                {formatClock(secondsLeft)}
+                {formatPomodoroClock(secondsLeft)}
               </Text>
 
               {/* Prominent Raised Tactile Button + Quick Skip/Reset */}
@@ -666,7 +507,7 @@ export const TimeScreen = React.memo(function TimeScreen({
                 </Pressable>
 
                 <Pressable
-                  onPress={() => handlePhaseComplete(pomoMode)}
+                  onPress={() => completePhase(pomoMode)}
                   hitSlop={8}
                   style={styles.pomoSideCircle}
                 >
@@ -1294,6 +1135,33 @@ export const TimeScreen = React.memo(function TimeScreen({
                       </View>
 
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Pressable
+                          onPress={() => {
+                            startFocusTask(`Ôn ${subj.name}`, 2, true);
+                            setSubTab('pomodoro');
+                          }}
+                          hitSlop={6}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            backgroundColor: theme.accentSoft,
+                            borderRadius: 999,
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                          }}
+                        >
+                          <Play size={10} color={theme.accent} strokeWidth={2.5} />
+                          <Text
+                            style={{
+                              fontFamily: FONTS.monoBold,
+                              fontSize: 10,
+                              color: theme.accent,
+                            }}
+                          >
+                            {settings.pomodoroMinutes || 25}p
+                          </Text>
+                        </Pressable>
                         <Pressable
                           onPress={() => openEditSubjectModal(subj)}
                           hitSlop={8}

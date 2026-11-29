@@ -15,21 +15,44 @@ import * as Clipboard from 'expo-clipboard';
 import * as ImagePicker from 'expo-image-picker';
 import {
   Camera,
+  Clock,
   Copy,
   Edit3,
   Eye,
   EyeOff,
   Image as ImageIcon,
   Maximize2,
+  Pause,
   Pin,
+  Play,
   Plus,
   QrCode,
   Search,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react-native';
 import { FONTS, RADII, ThemePalette, scaleFont } from '../theme/tokens';
-import { SnippetCategory, SnippetItem } from '../types/app';
+import {
+  ExpenseBudgetConfig,
+  ExpenseEntry,
+  PomodoroStats,
+  SavedBankAccount,
+  SnippetCategory,
+  SnippetItem,
+  TabKey,
+} from '../types/app';
+import {
+  computeMonthlyBudgetSnapshot,
+  formatVnd,
+} from '../engines/expenseEngine';
+import { VIETNAM_BANK_BINS, buildVietQrString } from '../engines/qrParser';
+import {
+  POMODORO_MODE_META,
+  PomodoroController,
+  formatPomodoroClock,
+} from '../hooks/usePomodoroTimer';
+import { VietQrFramedCard } from '../components/VietQrFramedCard';
 import {
   extractTemplateVariables,
   getSuggestedVariableDefault,
@@ -55,6 +78,12 @@ interface VaultScreenProps {
   theme: ThemePalette;
   snippets: SnippetItem[];
   onSaveSnippets: (items: SnippetItem[]) => void;
+  expenses: ExpenseEntry[];
+  budgetConfig: ExpenseBudgetConfig;
+  savedBanks: SavedBankAccount[];
+  pomodoro: PomodoroController;
+  pomodoroStats: PomodoroStats;
+  onNavigateTab: (tab: TabKey) => void;
   onNotify: (msg: string) => void;
   onSendToQr: (text: string) => void;
 }
@@ -111,7 +140,7 @@ const SnippetRow = React.memo(function SnippetRow({
       style={({ pressed }) => [
         styles.row,
         {
-          borderBottomColor: theme.border,
+          borderColor: theme.border,
           backgroundColor: pressed ? theme.well : theme.surface,
         },
       ]}
@@ -314,6 +343,12 @@ export const VaultScreen = React.memo(function VaultScreen({
   theme,
   snippets,
   onSaveSnippets,
+  expenses,
+  budgetConfig,
+  savedBanks,
+  pomodoro,
+  pomodoroStats,
+  onNavigateTab,
   onNotify,
   onSendToQr,
 }: VaultScreenProps) {
@@ -321,6 +356,10 @@ export const VaultScreen = React.memo(function VaultScreen({
   const deferredQuery = useDeferredValue(query);
   const [activeCat, setActiveCat] = useState<'all' | SnippetCategory>('all');
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+
+  // Bento Quick VietQR Zoom Modal state
+  const [bentoQrOpen, setBentoQrOpen] = useState(false);
+  const [bentoQrZoom, setBentoQrZoom] = useState<number>(1);
 
   // Image lightbox state
   const [viewerItem, setViewerItem] = useState<SnippetItem | null>(null);
@@ -582,26 +621,253 @@ export const VaultScreen = React.memo(function VaultScreen({
     [snippets, onSaveSnippets, onNotify]
   );
 
-  return (
-    <View style={[styles.root, { backgroundColor: theme.bg }]}>
-      {/* Search + Add Strip */}
-      <View
-        style={[
-          styles.searchStrip,
-          { backgroundColor: theme.surface, borderBottomColor: theme.border },
+  const budgetSnapshot = useMemo(
+    () => computeMonthlyBudgetSnapshot(expenses, budgetConfig),
+    [expenses, budgetConfig]
+  );
+
+  const primaryBank = useMemo(() => {
+    if (!savedBanks.length) return undefined;
+    return [...savedBanks].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return b.useCount - a.useCount || b.updatedAt - a.updatedAt;
+    })[0];
+  }, [savedBanks]);
+
+  const quickBankImageSnippet = useMemo(
+    () =>
+      snippets.find((s) => s.category === 'bank' && !!s.imageUri) ??
+      snippets.find((s) => s.pinned && !!s.imageUri),
+    [snippets]
+  );
+
+  const primaryBankQrPayload = useMemo(() => {
+    if (!primaryBank) return '';
+    return buildVietQrString({
+      bankBin: primaryBank.bankBin,
+      accountNumber: primaryBank.accountNumber,
+    });
+  }, [primaryBank]);
+
+  const handlePressBentoQr = () => {
+    hapticTap('light');
+    if (primaryBank && primaryBankQrPayload) {
+      setBentoQrZoom(1);
+      setBentoQrOpen(true);
+      return;
+    }
+    if (quickBankImageSnippet) {
+      handleOpenImage(quickBankImageSnippet);
+      return;
+    }
+    onNavigateTab('qr');
+  };
+
+  const primaryBankMeta = primaryBank
+    ? VIETNAM_BANK_BINS[primaryBank.bankBin]
+    : undefined;
+  const pomoModeMeta = POMODORO_MODE_META[pomodoro.pomoMode];
+  const isOverToday = budgetSnapshot.todaySafeRemaining < 0;
+  const dailySafeDisplay = Math.abs(budgetSnapshot.todaySafeRemaining);
+
+  const listHeaderNode = (
+    <View style={styles.hubHeaderWrap}>
+      {/* Bento 2-Column Top Cards */}
+      <View style={styles.bentoGrid}>
+        <Pressable
+          onPress={() => {
+            hapticTap('light');
+            onNavigateTab('expense');
+          }}
+          style={({ pressed }) => [
+            styles.bentoHeroCard,
+            {
+              backgroundColor: budgetSnapshot.isOverDailySafe
+                ? theme.danger
+                : theme.accent,
+              opacity: pressed ? 0.92 : 1,
+            },
+          ]}
+        >
+          <View style={styles.bentoCardTopRow}>
+            <ShieldCheck size={13} color={theme.accentInk} strokeWidth={2.2} />
+            <Text
+              style={[
+                styles.bentoHeroEyebrow,
+                { color: theme.accentInk, fontFamily: theme.uiFontSemiBold },
+              ]}
+            >
+              {isOverToday ? 'Vượt hôm nay' : 'An toàn hôm nay'}
+            </Text>
+          </View>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={[
+              styles.bentoHeroVal,
+              { color: theme.accentInk, fontFamily: theme.uiFontBold },
+            ]}
+          >
+            {formatVnd(dailySafeDisplay)}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.bentoHeroSub,
+              { color: theme.accentInk, fontFamily: theme.uiFontMedium },
+            ]}
+          >
+            Tháng còn {formatVnd(budgetSnapshot.monthRemaining, true)} · Chạm ghi
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={handlePressBentoQr}
+          style={({ pressed }) => [
+            styles.bentoCard,
+            {
+              backgroundColor: pressed ? theme.well : theme.surface,
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          <View style={styles.bentoQrTopRow}>
+            <View
+              style={[styles.bentoQrPill, { backgroundColor: theme.accentSoft }]}
+            >
+              <Text style={[styles.bentoQrPillText, { color: theme.accent }]}>
+                VIETQR
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.bentoActionLink,
+                { color: theme.accent, fontFamily: theme.uiFontBold },
+              ]}
+            >
+              {primaryBank || quickBankImageSnippet ? 'Phóng to' : 'Tạo mã'}
+            </Text>
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.bentoCardTitle,
+              { color: theme.ink, fontFamily: theme.uiFontBold },
+            ]}
+          >
+            {primaryBank
+              ? `${primaryBankMeta?.short ?? primaryBank.bankBin} · ${primaryBank.accountNumber}`
+              : quickBankImageSnippet
+                ? quickBankImageSnippet.title
+                : 'Chưa ghim thẻ QR'}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.bentoCardSub,
+              { color: theme.inkSecondary, fontFamily: theme.uiFontRegular },
+            ]}
+          >
+            {primaryBank?.accountName
+              ? primaryBank.accountName
+              : primaryBank || quickBankImageSnippet
+                ? '1 chạm phóng to nhận tiền'
+                : 'Nhấn để tạo & lưu STK'}
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Bento Live Pomodoro Strip */}
+      <Pressable
+        onPress={() => {
+          hapticTap('light');
+          onNavigateTab('time');
+        }}
+        style={({ pressed }) => [
+          styles.bentoPomoStrip,
+          {
+            backgroundColor: pressed ? theme.well : theme.surface,
+            borderColor: pomodoro.running ? theme.accent : theme.border,
+          },
         ]}
       >
+        <View style={styles.bentoPomoLeft}>
+          <View
+            style={[
+              styles.bentoPomoDot,
+              {
+                backgroundColor: pomodoro.running
+                  ? theme.success
+                  : theme.inkMuted,
+              },
+            ]}
+          />
+          <Clock size={14} color={theme.accent} strokeWidth={2} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.bentoPomoTitle,
+                { color: theme.ink, fontFamily: theme.uiFontSemiBold },
+              ]}
+            >
+              {`Pomodoro #${pomodoro.cycleCount} · ${
+                pomodoro.activeTaskObj?.title || pomoModeMeta.prompt
+              }`}
+            </Text>
+            <Text
+              style={[
+                styles.bentoPomoSub,
+                { color: theme.inkMuted, fontFamily: theme.uiFontRegular },
+              ]}
+            >
+              {`Hôm nay ${pomodoroStats.todayCount} phiên · Chạm mở quản lý thời gian`}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.bentoPomoRight}>
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              pomodoro.toggleStartPause();
+            }}
+            hitSlop={8}
+            style={[
+              styles.bentoPomoPlayBtn,
+              {
+                backgroundColor: pomodoro.running
+                  ? theme.well
+                  : theme.accentSoft,
+                borderColor: pomodoro.running ? theme.border : theme.accent,
+              },
+            ]}
+          >
+            {pomodoro.running ? (
+              <Pause size={12} color={theme.ink} strokeWidth={2.3} />
+            ) : (
+              <Play size={12} color={theme.accent} strokeWidth={2.3} />
+            )}
+          </Pressable>
+          <Text style={[styles.bentoPomoClock, { color: theme.accent }]}>
+            {formatPomodoroClock(pomodoro.secondsLeft)} ›
+          </Text>
+        </View>
+      </Pressable>
+
+      {/* Search + Add Strip */}
+      <View style={styles.searchStrip}>
         <View
           style={[
             styles.searchBox,
-            { backgroundColor: theme.well, borderColor: theme.border },
+            { backgroundColor: theme.surface, borderColor: theme.border },
           ]}
         >
-          <Search size={14} color={theme.inkMuted} strokeWidth={1.8} />
+          <Search size={15} color={theme.inkMuted} strokeWidth={1.8} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Tìm nhanh (gõ không dấu OK)..."
+            placeholder="Tìm Kho Mã (gõ không dấu OK)..."
             placeholderTextColor={theme.inkMuted}
             style={[
               styles.searchInput,
@@ -625,73 +891,74 @@ export const VaultScreen = React.memo(function VaultScreen({
           variant="primary"
           size="sm"
           mono
-          icon={<Plus size={14} color={theme.accentInk} strokeWidth={2} />}
+          icon={<Plus size={14} color={theme.accentInk} strokeWidth={2.2} />}
           onPress={openCreateModal}
-          style={{ minHeight: 38 }}
+          style={{ minHeight: 40, borderRadius: RADII.sm }}
         />
       </View>
 
-      {/* Category Filter Strip */}
-      <View
-        style={[
-          styles.catBarWrap,
-          { backgroundColor: theme.surface, borderBottomColor: theme.border },
-        ]}
+      {/* Category Filter Pills */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.catBar}
       >
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.catBar}
+        <Pressable
+          onPress={() => setActiveCat('all')}
+          style={[
+            styles.catChip,
+            {
+              borderColor: activeCat === 'all' ? theme.accent : theme.border,
+              backgroundColor:
+                activeCat === 'all' ? theme.accent : theme.surface,
+            },
+          ]}
         >
-          <Pressable
-            onPress={() => setActiveCat('all')}
+          <Text
             style={[
-              styles.catChip,
+              styles.catText,
               {
-                borderColor: activeCat === 'all' ? theme.ink : theme.border,
-                backgroundColor: activeCat === 'all' ? theme.ink : 'transparent',
+                color:
+                  activeCat === 'all' ? theme.accentInk : theme.inkSecondary,
               },
             ]}
           >
-            <Text
+            TẤT CẢ ({snippets.length})
+          </Text>
+        </Pressable>
+        {(Object.keys(CATEGORY_META) as SnippetCategory[]).map((cat) => {
+          const count = categoryCounts[cat];
+          const active = activeCat === cat;
+          return (
+            <Pressable
+              key={cat}
+              onPress={() => setActiveCat(cat)}
               style={[
-                styles.catText,
-                { color: activeCat === 'all' ? theme.bg : theme.inkSecondary },
+                styles.catChip,
+                {
+                  borderColor: active ? theme.accent : theme.border,
+                  backgroundColor: active ? theme.accent : theme.surface,
+                },
               ]}
             >
-              TẤT CẢ ({snippets.length})
-            </Text>
-          </Pressable>
-          {(Object.keys(CATEGORY_META) as SnippetCategory[]).map((cat) => {
-            const count = categoryCounts[cat];
-            const active = activeCat === cat;
-            return (
-              <Pressable
-                key={cat}
-                onPress={() => setActiveCat(cat)}
+              <Text
                 style={[
-                  styles.catChip,
-                  {
-                    borderColor: active ? theme.ink : theme.border,
-                    backgroundColor: active ? theme.ink : 'transparent',
-                  },
+                  styles.catText,
+                  { color: active ? theme.accentInk : theme.inkSecondary },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.catText,
-                    { color: active ? theme.bg : theme.inkSecondary },
-                  ]}
-                >
-                  {CATEGORY_META[cat].label.toUpperCase()} ({count})
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+                {CATEGORY_META[cat].label.toUpperCase()} ({count})
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
 
-      {/* Virtualized Hairline-Divided Snippet List */}
+  return (
+    <View style={[styles.root, { backgroundColor: theme.bg }]}>
+      {/* Virtualized Bento Home + Kho Mã Card Feed */}
       <FlatList
         data={filtered}
         keyExtractor={(entry) => entry.item.id}
@@ -702,6 +969,7 @@ export const VaultScreen = React.memo(function VaultScreen({
         maxToRenderPerBatch={10}
         windowSize={7}
         removeClippedSubviews={Platform.OS === 'android'}
+        ListHeaderComponent={listHeaderNode}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
             <Text
@@ -746,6 +1014,88 @@ export const VaultScreen = React.memo(function VaultScreen({
           />
         )}
       />
+
+      {/* Bento Quick VietQR Lightbox */}
+      <Modal
+        visible={bentoQrOpen && !!primaryBank}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setBentoQrOpen(false)}
+      >
+        <View style={styles.qrLightboxOverlay}>
+          <View style={styles.qrLightboxHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.qrLightboxTitle}>
+                VietQR · {primaryBankMeta?.short ?? primaryBank?.bankBin}
+              </Text>
+              <Text style={styles.qrLightboxSub}>
+                Zoom {bentoQrZoom.toFixed(1)}× · Đưa khách quét trực tiếp
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setBentoQrOpen(false)}
+              hitSlop={10}
+              style={styles.qrLightboxClose}
+            >
+              <X size={20} color="#FFFFFF" strokeWidth={2.4} />
+            </Pressable>
+          </View>
+
+          <View style={styles.qrLightboxBody}>
+            {primaryBank ? (
+              <View style={{ transform: [{ scale: bentoQrZoom }] }}>
+                <VietQrFramedCard
+                  value={primaryBankQrPayload}
+                  meta={{
+                    bankShort: primaryBankMeta?.short ?? primaryBank.bankBin,
+                    bankName: primaryBankMeta?.name ?? 'Ngân hàng Việt Nam',
+                    accountNumber: primaryBank.accountNumber,
+                    accountName: primaryBank.accountName,
+                  }}
+                  width={286}
+                  theme={theme}
+                />
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.qrLightboxFooter}>
+            <View style={styles.qrLightboxZoomRow}>
+              {[1, 1.15, 1.3].map((z) => {
+                const active = Math.abs(bentoQrZoom - z) < 0.04;
+                return (
+                  <Pressable
+                    key={z}
+                    onPress={() => {
+                      hapticTap('light');
+                      setBentoQrZoom(z);
+                    }}
+                    style={[
+                      styles.qrLightboxZoomPill,
+                      active && { backgroundColor: theme.accent },
+                    ]}
+                  >
+                    <Text style={styles.qrLightboxZoomText}>
+                      {z === 1 ? '1.0×' : z === 1.15 ? '1.5×' : '2.0×'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <TactileButton
+              label="MỞ TRUNG TÂM QR ĐẦY ĐỦ"
+              theme={theme}
+              variant="primary"
+              mono
+              size="sm"
+              onPress={() => {
+                setBentoQrOpen(false);
+                onNavigateTab('qr');
+              }}
+            />
+          </View>
+        </View>
+      </Modal>
 
       {/* Full-Screen Zoomable Image Lightbox (great for Shipper / Bank QR / Detailed Docs) */}
       <ZoomableImageViewer
@@ -1091,47 +1441,168 @@ export const VaultScreen = React.memo(function VaultScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  hubHeaderWrap: {
+    paddingTop: 12,
+    paddingBottom: 8,
+    gap: 10,
+  },
+  bentoGrid: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 14,
+  },
+  bentoHeroCard: {
+    flex: 1,
+    borderRadius: RADII.md,
+    padding: 13,
+    justifyContent: 'space-between',
+    gap: 4,
+    minHeight: 96,
+  },
+  bentoCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  bentoHeroEyebrow: {
+    fontFamily: FONTS.sansSemiBold,
+    fontSize: 11.5,
+    opacity: 0.9,
+  },
+  bentoHeroVal: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 17,
+    fontVariant: ['tabular-nums'],
+    marginTop: 2,
+  },
+  bentoHeroSub: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 11,
+    opacity: 0.88,
+  },
+  bentoCard: {
+    flex: 1,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    padding: 13,
+    justifyContent: 'space-between',
+    gap: 4,
+    minHeight: 96,
+  },
+  bentoQrTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  bentoQrPill: {
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  bentoQrPillText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.4,
+  },
+  bentoActionLink: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11.5,
+  },
+  bentoCardTitle: {
+    fontSize: 13,
+    marginTop: 2,
+  },
+  bentoCardSub: {
+    fontSize: 11.5,
+  },
+  bentoPomoStrip: {
+    marginHorizontal: 14,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  bentoPomoLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
+  bentoPomoDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+  },
+  bentoPomoTitle: {
+    fontSize: 12.5,
+  },
+  bentoPomoSub: {
+    fontFamily: FONTS.sansRegular,
+    fontSize: 11,
+    marginTop: 1,
+  },
+  bentoPomoRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  bentoPomoPlayBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bentoPomoClock: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
   searchStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
+    paddingTop: 2,
   },
   searchBox: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: RADII.xs,
-    paddingHorizontal: 10,
-    height: 38,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 12,
+    height: 40,
     gap: 8,
   },
   searchInput: {
     flex: 1,
     paddingVertical: 0,
   },
-  catBarWrap: { borderBottomWidth: 1 },
   catBar: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    gap: 6,
+    paddingVertical: 2,
+    gap: 7,
   },
   catChip: {
     borderWidth: 1,
-    borderRadius: RADII.xs,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   catText: {
     fontFamily: FONTS.monoMedium,
-    fontSize: 10,
-    letterSpacing: 0.6,
+    fontSize: 10.5,
+    letterSpacing: 0.4,
   },
   listScroll: { flex: 1 },
-  listContent: { paddingBottom: 32 },
+  listContent: { paddingBottom: 36 },
   emptyBox: {
     padding: 32,
     alignItems: 'flex-start',
@@ -1143,9 +1614,70 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   row: {
+    marginHorizontal: 14,
+    marginBottom: 10,
     paddingHorizontal: 14,
     paddingVertical: 13,
-    borderBottomWidth: 1,
+    borderWidth: 1,
+    borderRadius: RADII.md,
+  },
+  qrLightboxOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(5, 8, 17, 0.96)',
+    justifyContent: 'space-between',
+    padding: 18,
+    paddingTop: 42,
+    paddingBottom: 28,
+  },
+  qrLightboxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  qrLightboxTitle: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 16,
+    color: '#FFFFFF',
+  },
+  qrLightboxSub: {
+    fontFamily: FONTS.monoRegular,
+    fontSize: 11.5,
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+  qrLightboxClose: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrLightboxBody: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  qrLightboxFooter: {
+    gap: 12,
+    alignItems: 'center',
+  },
+  qrLightboxZoomRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  qrLightboxZoomPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  qrLightboxZoomText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 12,
+    color: '#FFFFFF',
   },
   rowTop: {
     flexDirection: 'row',

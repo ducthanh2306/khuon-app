@@ -1,29 +1,46 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FONTS, ThemePalette } from '../theme/tokens';
+import {
+  Clock,
+  LayoutGrid,
+  QrCode,
+  ScanText,
+  Wallet,
+} from 'lucide-react-native';
+import { RADII, ThemePalette } from '../theme/tokens';
 import { TabKey } from '../types/app';
 import { hapticTap } from '../services/haptics';
-
-interface ChannelItem {
-  key: TabKey;
-  code: string;
-  label: string;
-}
-
-const CHANNELS: ChannelItem[] = [
-  { key: 'vault', code: '01', label: 'KHO MÃ' },
-  { key: 'qr', code: '02', label: 'QUÉT QR' },
-  { key: 'ocr', code: '03', label: 'QUÉT CHỮ' },
-  { key: 'time', code: '04', label: 'THỜI GIAN' },
-  { key: 'expense', code: '05', label: 'CHI TIÊU' },
-  { key: 'settings', code: '06', label: 'CÀI ĐẶT' },
-];
 
 interface ChannelBarProps {
   active: TabKey;
   onSelect: (tab: TabKey) => void;
   theme: ThemePalette;
+}
+
+const LEFT_TABS: Array<{ key: TabKey; label: string }> = [
+  { key: 'vault', label: 'Hub·Kho' },
+  { key: 'ocr', label: 'OCR' },
+];
+
+const RIGHT_TABS: Array<{ key: TabKey; label: string }> = [
+  { key: 'time', label: 'Thời gian' },
+  { key: 'expense', label: 'Chi tiêu' },
+];
+
+function renderDockIcon(key: TabKey, color: string) {
+  switch (key) {
+    case 'vault':
+      return <LayoutGrid size={19} color={color} strokeWidth={1.9} />;
+    case 'ocr':
+      return <ScanText size={19} color={color} strokeWidth={1.9} />;
+    case 'time':
+      return <Clock size={19} color={color} strokeWidth={1.9} />;
+    case 'expense':
+      return <Wallet size={19} color={color} strokeWidth={1.9} />;
+    default:
+      return null;
+  }
 }
 
 export const ChannelBar = React.memo(function ChannelBar({
@@ -32,6 +49,49 @@ export const ChannelBar = React.memo(function ChannelBar({
   theme,
 }: ChannelBarProps) {
   const insets = useSafeAreaInsets();
+  const isQrActive = active === 'qr';
+
+  const renderTabButton = (tab: { key: TabKey; label: string }) => {
+    const isActive = tab.key === active;
+    const iconColor = isActive ? theme.accent : theme.inkMuted;
+    return (
+      <Pressable
+        key={tab.key}
+        onPress={() => {
+          if (!isActive) {
+            hapticTap('light');
+            onSelect(tab.key);
+          }
+        }}
+        style={({ pressed }) => [
+          styles.slotBtn,
+          {
+            backgroundColor: isActive
+              ? theme.accentSoft
+              : pressed
+                ? theme.well
+                : 'transparent',
+          },
+        ]}
+      >
+        {renderDockIcon(tab.key, iconColor)}
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          style={[
+            styles.slotLabel,
+            {
+              color: isActive ? theme.accent : theme.inkSecondary,
+              fontFamily: isActive ? theme.uiFontBold : theme.uiFontSemiBold,
+            },
+          ]}
+        >
+          {tab.label}
+        </Text>
+      </Pressable>
+    );
+  };
 
   return (
     <View
@@ -40,66 +100,53 @@ export const ChannelBar = React.memo(function ChannelBar({
         {
           backgroundColor: theme.surface,
           borderTopColor: theme.border,
-          paddingBottom: Math.max(insets.bottom, 6),
+          paddingBottom: Math.max(insets.bottom, 8),
         },
       ]}
     >
-      {CHANNELS.map((ch, idx) => {
-        const isActive = ch.key === active;
-        return (
-          <Pressable
-            key={ch.key}
-            onPress={() => {
-              if (!isActive) {
-                hapticTap('light');
-                onSelect(ch.key);
-              }
-            }}
-            style={({ pressed }) => [
-              styles.item,
-              idx > 0 && { borderLeftWidth: 1, borderLeftColor: theme.border },
-              {
-                backgroundColor: isActive
-                  ? theme.well
-                  : pressed
-                    ? theme.bg
-                    : 'transparent',
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.topRail,
+      {LEFT_TABS.map(renderTabButton)}
+
+      {/* Prominent Elevated Center QR Button */}
+      <View style={styles.centerSlot}>
+        <Pressable
+          onPress={() => {
+            if (!isQrActive) {
+              hapticTap('medium');
+              onSelect('qr');
+            }
+          }}
+          accessibilityLabel="Quét và Tạo QR"
+          style={({ pressed }) => [
+            styles.centerQrBtn,
+            {
+              backgroundColor: theme.accent,
+              borderColor: theme.surface,
+              shadowColor: theme.accent,
+              transform: [
                 {
-                  backgroundColor: isActive ? theme.accent : 'transparent',
+                  scale: pressed ? 0.94 : isQrActive ? 1.05 : 1,
                 },
-              ]}
-            />
-            <Text
-              style={[
-                styles.code,
-                { color: isActive ? theme.accent : theme.inkMuted },
-              ]}
-            >
-              {ch.code}
-            </Text>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.75}
-              style={[
-                styles.label,
-                {
-                  color: isActive ? theme.ink : theme.inkSecondary,
-                  fontFamily: isActive ? theme.uiFontBold : theme.uiFontMedium,
-                },
-              ]}
-            >
-              {ch.label}
-            </Text>
-          </Pressable>
-        );
-      })}
+              ],
+            },
+          ]}
+        >
+          <QrCode size={24} color={theme.accentInk} strokeWidth={2.2} />
+        </Pressable>
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.centerQrLabel,
+            {
+              color: isQrActive ? theme.accent : theme.ink,
+              fontFamily: theme.uiFontBold,
+            },
+          ]}
+        >
+          QR / Ví
+        </Text>
+      </View>
+
+      {RIGHT_TABS.map(renderTabButton)}
     </View>
   );
 });
@@ -107,33 +154,53 @@ export const ChannelBar = React.memo(function ChannelBar({
 const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
+    alignItems: 'flex-end',
     borderTopWidth: 1,
+    paddingTop: 6,
+    paddingHorizontal: 6,
+    overflow: 'visible',
+    zIndex: 20,
   },
-  item: {
+  slotBtn: {
     flex: 1,
     minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: 7,
-    paddingBottom: 5,
+    paddingVertical: 6,
     paddingHorizontal: 2,
-    position: 'relative',
+    borderRadius: RADII.sm,
+    gap: 3,
   },
-  topRail: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 2,
-  },
-  code: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 9.5,
-    letterSpacing: 0.6,
-  },
-  label: {
-    fontSize: 9.5,
+  slotLabel: {
+    fontSize: 11,
     letterSpacing: 0.1,
-    marginTop: 2,
+  },
+  centerSlot: {
+    flex: 1.05,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    overflow: 'visible',
+  },
+  centerQrBtn: {
+    marginTop: -24,
+    width: 56,
+    height: 56,
+    borderRadius: RADII.md,
+    borderWidth: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...(Platform.OS === 'web'
+      ? { boxShadow: '0 8px 20px -4px rgba(79, 70, 229, 0.45)' }
+      : {
+          elevation: 8,
+          shadowOffset: { width: 0, height: 6 },
+          shadowOpacity: 0.32,
+          shadowRadius: 10,
+        }),
+  },
+  centerQrLabel: {
+    fontSize: 11,
+    marginTop: 3,
+    letterSpacing: 0.15,
   },
 });

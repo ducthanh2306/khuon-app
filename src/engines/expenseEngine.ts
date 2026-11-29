@@ -215,3 +215,44 @@ export function computeExpenseBreakdown(
     slices,
   };
 }
+
+/** Extracts likely VND payment amount from OCR invoice/receipt text without mistaking phone numbers or bank accounts. */
+export function extractSuggestedExpenseAmount(text: string): number | undefined {
+  const clean = text.trim();
+  if (!clean) return undefined;
+
+  const parseNum = (digitsRaw: string, hasK: boolean): number => {
+    const num = Number(digitsRaw.replace(/[.,\s]/g, ''));
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    return hasK ? num * 1000 : num;
+  };
+
+  let bestTotalLineAmt = 0;
+  let bestGeneralAmt = 0;
+  const lines = clean.split(/\r?\n/);
+
+  for (const line of lines) {
+    const isTotalLine = /(tổng|thanh\s*toán|cộng|total|amount|tiền|phải\s*trả)/i.test(line);
+    // Match 120.000đ / 120,000 VNĐ / 45k
+    const currencyRe = /\b(\d{1,3}(?:[.,]\d{3})+|\d{2,6})\s*(k|nghìn|ngàn|đ|vnđ|vnd)\b/gi;
+    let m: RegExpExecArray | null;
+    while ((m = currencyRe.exec(line)) !== null) {
+      const unit = m[2].toLowerCase();
+      const val = parseNum(m[1], unit === 'k' || unit === 'nghìn' || unit === 'ngàn');
+      if (val >= 1000 && val <= 500_000_000) {
+        if (isTotalLine && val > bestTotalLineAmt) bestTotalLineAmt = val;
+        if (val > bestGeneralAmt) bestGeneralAmt = val;
+      }
+    }
+    if (isTotalLine && bestTotalLineAmt === 0) {
+      const grouped = line.match(/\b(\d{1,3}(?:[.,]\d{3})+)\b/);
+      if (grouped) {
+        const val = parseNum(grouped[1], false);
+        if (val >= 1000 && val <= 500_000_000) bestTotalLineAmt = val;
+      }
+    }
+  }
+
+  const chosen = bestTotalLineAmt || bestGeneralAmt;
+  return chosen >= 1000 ? chosen : undefined;
+}

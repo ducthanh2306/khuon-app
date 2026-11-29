@@ -1,30 +1,45 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Moon, Sun } from 'lucide-react-native';
+import { Moon, Settings, Sun } from 'lucide-react-native';
 import { FONTS, RADII, ThemePalette } from '../theme/tokens';
 import { TabKey } from '../types/app';
+import { formatPomodoroClock } from '../hooks/usePomodoroTimer';
 import { hapticTap } from '../services/haptics';
 
-const CHANNEL_TITLES: Record<TabKey, string> = {
-  vault: '01 // KHO MÃ',
-  qr: '02 // QUÉT QR',
-  ocr: '03 // QUÉT CHỮ',
-  time: '04 // THỜI GIAN',
-  expense: '05 // CHI TIÊU',
-  settings: '06 // CÀI ĐẶT',
+const HEADER_COPY: Record<TabKey, { title: string; subtitle: string }> = {
+  vault: { title: 'Trang chủ & Kho Mã', subtitle: 'Bento tổng hợp · Chạm copy' },
+  qr: { title: 'Trung tâm VietQR', subtitle: 'Quét mã zoom · Thẻ VietQR' },
+  ocr: { title: 'Quét Chữ OCR', subtitle: 'Cắt khung · Bố cục 2D' },
+  time: { title: 'Quản lý Thời gian', subtitle: 'Pomodoro · To-Do · Môn học' },
+  expense: { title: 'Quản lý Chi tiêu', subtitle: 'Hạn mức an toàn · Donut' },
 };
 
 interface AppHeaderProps {
   activeTab: TabKey;
   theme: ThemePalette;
+  pomodoroRunning: boolean;
+  pomodoroSecondsLeft: number;
+  pomodoroTotalSeconds: number;
+  onPressPomodoroPill: () => void;
   onToggleTheme: () => void;
+  onOpenSettings: () => void;
 }
 
 export const AppHeader = React.memo(function AppHeader({
   activeTab,
   theme,
+  pomodoroRunning,
+  pomodoroSecondsLeft,
+  pomodoroTotalSeconds,
+  onPressPomodoroPill,
   onToggleTheme,
+  onOpenSettings,
 }: AppHeaderProps) {
+  const copy = HEADER_COPY[activeTab];
+  const showLivePomo =
+    activeTab !== 'time' &&
+    (pomodoroRunning || pomodoroSecondsLeft < pomodoroTotalSeconds);
+
   return (
     <View
       style={[
@@ -36,86 +51,185 @@ export const AppHeader = React.memo(function AppHeader({
       ]}
     >
       <View style={styles.left}>
-        <View style={[styles.dot, { backgroundColor: theme.accent }]} />
-        <Text style={[styles.brand, { color: theme.ink }]}>KHUÔN</Text>
-        <View style={[styles.vRule, { backgroundColor: theme.border }]} />
-        <Text style={[styles.channel, { color: theme.inkSecondary }]}>
-          {CHANNEL_TITLES[activeTab]}
-        </Text>
+        <View style={[styles.logoBox, { backgroundColor: theme.accent }]}>
+          <Text
+            style={[
+              styles.logoText,
+              { color: theme.accentInk, fontFamily: theme.uiFontDisplay },
+            ]}
+          >
+            K
+          </Text>
+        </View>
+        <View style={styles.titleCol}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.title,
+              { color: theme.ink, fontFamily: theme.uiFontBold },
+            ]}
+          >
+            {copy.title}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.subtitle,
+              { color: theme.inkMuted, fontFamily: theme.uiFontRegular },
+            ]}
+          >
+            {copy.subtitle}
+          </Text>
+        </View>
       </View>
 
-      <Pressable
-        onPress={() => {
-          hapticTap('light');
-          onToggleTheme();
-        }}
-        style={({ pressed }) => [
-          styles.themeBtn,
-          {
-            borderColor: theme.border,
-            backgroundColor: pressed ? theme.well : theme.bg,
-          },
-        ]}
-      >
-        {theme.mode === 'paper' ? (
-          <Moon size={13} color={theme.ink} strokeWidth={1.8} />
-        ) : (
-          <Sun size={13} color={theme.ink} strokeWidth={1.8} />
-        )}
-        <Text style={[styles.themeLabel, { color: theme.ink }]}>
-          {theme.mode === 'paper' ? 'GIẤY' : 'THAN'}
-        </Text>
-      </Pressable>
+      <View style={styles.right}>
+        {showLivePomo ? (
+          <Pressable
+            onPress={() => {
+              hapticTap('light');
+              onPressPomodoroPill();
+            }}
+            style={({ pressed }) => [
+              styles.pomoPill,
+              {
+                backgroundColor: theme.accentSoft,
+                borderColor: theme.accent,
+                opacity: pressed ? 0.82 : 1,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.pomoDot,
+                {
+                  backgroundColor: pomodoroRunning
+                    ? theme.success
+                    : theme.warning,
+                },
+              ]}
+            />
+            <Text style={[styles.pomoPillText, { color: theme.accent }]}>
+              {formatPomodoroClock(pomodoroSecondsLeft)}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          onPress={() => {
+            hapticTap('light');
+            onToggleTheme();
+          }}
+          accessibilityLabel="Đổi giao diện Sáng / Tối"
+          style={({ pressed }) => [
+            styles.iconBtn,
+            {
+              borderColor: theme.border,
+              backgroundColor: pressed ? theme.accentSoft : theme.well,
+            },
+          ]}
+        >
+          {theme.mode === 'paper' ? (
+            <Moon size={16} color={theme.ink} strokeWidth={1.9} />
+          ) : (
+            <Sun size={16} color={theme.ink} strokeWidth={1.9} />
+          )}
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            hapticTap('light');
+            onOpenSettings();
+          }}
+          accessibilityLabel="Mở Cài đặt"
+          style={({ pressed }) => [
+            styles.iconBtn,
+            {
+              borderColor: theme.border,
+              backgroundColor: pressed ? theme.accentSoft : theme.well,
+            },
+          ]}
+        >
+          <Settings size={16} color={theme.ink} strokeWidth={1.9} />
+        </Pressable>
+      </View>
     </View>
   );
 });
 
 const styles = StyleSheet.create({
   header: {
-    height: 48,
+    minHeight: 56,
     paddingHorizontal: 14,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   left: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+    minWidth: 0,
   },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 1,
-    marginRight: 8,
+  logoBox: {
+    width: 34,
+    height: 34,
+    borderRadius: RADII.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  brand: {
+  logoText: {
     fontFamily: FONTS.sansBold,
-    fontSize: 15,
-    letterSpacing: 1.4,
+    fontSize: 16,
+    letterSpacing: 0.4,
   },
-  vRule: {
-    width: 1,
-    height: 14,
-    marginHorizontal: 10,
+  titleCol: {
+    flex: 1,
+    minWidth: 0,
   },
-  channel: {
-    fontFamily: FONTS.monoMedium,
-    fontSize: 11,
-    letterSpacing: 0.7,
+  title: {
+    fontSize: 14.5,
+    lineHeight: 18,
   },
-  themeBtn: {
+  subtitle: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 1,
+  },
+  right: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+  },
+  pomoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  pomoDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 999,
+  },
+  pomoPillText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11.5,
+    fontVariant: ['tabular-nums'],
+  },
+  iconBtn: {
+    width: 34,
+    height: 34,
     borderWidth: 1,
     borderRadius: RADII.xs,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    gap: 5,
-  },
-  themeLabel: {
-    fontFamily: FONTS.monoMedium,
-    fontSize: 10,
-    letterSpacing: 0.7,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

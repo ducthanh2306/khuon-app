@@ -86,7 +86,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
     const payload = JSON.stringify(
       {
         app: 'KHUON',
-        version: '1.2.0',
+        version: '2.0.0',
         exportedAt: new Date().toISOString(),
         settings,
         snippets,
@@ -184,7 +184,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
         </Text>
         <View style={styles.rowBtns}>
           <TactileButton
-            label="GIẤY ẤM (PAPER)"
+            label="NGỌC SÁNG (PEARL)"
             theme={theme}
             variant={settings.themeMode === 'paper' ? 'primary' : 'secondary'}
             mono
@@ -193,7 +193,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
             style={{ flex: 1 }}
           />
           <TactileButton
-            label="THAN CHÌ (OLED)"
+            label="ĐÊM ĐÁ (OLED)"
             theme={theme}
             variant={settings.themeMode === 'charcoal' ? 'primary' : 'secondary'}
             mono
@@ -302,7 +302,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
                     marginTop: 2,
                   }}
                 >
-                  Aa Bb 0123
+                  123.450 đ · Tiếng Việt
                 </Text>
               </Pressable>
             );
@@ -563,7 +563,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
         ]}
       >
         <Text style={[styles.manifestoTitle, { color: theme.ink }]}>
-          KHUÔN // 1.2.0
+          KHUÔN // 2.0.0
         </Text>
         <Text
           style={[
@@ -571,7 +571,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
             { color: theme.inkSecondary, fontFamily: theme.uiFontRegular },
           ]}
         >
-          Bộ công cụ cá nhân tốc độ cao — Kho Mã kèm ảnh phóng to, Quét/Tạo VietQR tải ảnh, OCR cắt vùng thông minh, Pomodoro & Chi tiêu.
+          Trang chủ Bento Hub & Kho Mã, nút QR Trung tâm, OCR cắt vùng thông minh, Pomodoro & Chi tiêu liên thông.
         </Text>
       </View>
     </ScrollView>
@@ -674,7 +674,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   optionCell: {
-    width: '48.6%',
+    width: '48.4%',
     borderWidth: 1,
     borderRadius: RADII.xs,
     padding: 10,

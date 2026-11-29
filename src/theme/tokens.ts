@@ -32,14 +32,28 @@ export interface ThemePalette {
   uiFontMedium: string;
   uiFontSemiBold: string;
   uiFontBold: string;
+  uiFontDisplay: string;
   fontScale: number;
 }
 
 export const FONTS = {
-  sansRegular: 'BeVietnamPro_400Regular',
-  sansMedium: 'BeVietnamPro_500Medium',
-  sansSemiBold: 'BeVietnamPro_600SemiBold',
-  sansBold: 'BeVietnamPro_700Bold',
+  sansRegular: 'MomoTrustSans_400Regular',
+  sansMedium: 'MomoTrustSans_500Medium',
+  sansSemiBold: 'MomoTrustSans_600SemiBold',
+  sansBold: 'MomoTrustSans_700Bold',
+  momoDisplay: 'MomoTrustDisplay_400Regular',
+  interRegular: 'Inter_400Regular',
+  interMedium: 'Inter_500Medium',
+  interSemiBold: 'Inter_600SemiBold',
+  interBold: 'Inter_700Bold',
+  jakartaRegular: 'PlusJakartaSans_400Regular',
+  jakartaMedium: 'PlusJakartaSans_500Medium',
+  jakartaSemiBold: 'PlusJakartaSans_600SemiBold',
+  jakartaBold: 'PlusJakartaSans_700Bold',
+  vietnamRegular: 'BeVietnamPro_400Regular',
+  vietnamMedium: 'BeVietnamPro_500Medium',
+  vietnamSemiBold: 'BeVietnamPro_600SemiBold',
+  vietnamBold: 'BeVietnamPro_700Bold',
   monoRegular: 'JetBrainsMono_400Regular',
   monoMedium: 'JetBrainsMono_500Medium',
   monoBold: 'JetBrainsMono_700Bold',
@@ -62,55 +76,57 @@ export const FONTS = {
 
 export const PAPER_THEME: ThemePalette = {
   mode: 'paper',
-  bg: '#F4F3EF',
-  surface: '#FBFAF7',
-  well: '#ECEAE3',
-  ink: '#141413',
-  inkSecondary: '#54524C',
-  inkMuted: '#858178',
-  border: '#D8D5CC',
-  borderStrong: '#141413',
-  accent: '#E84A1A',
+  bg: '#F6F7FB',
+  surface: '#FFFFFF',
+  well: '#EEF1F7',
+  ink: '#0F172A',
+  inkSecondary: '#475569',
+  inkMuted: '#94A3B8',
+  border: '#E2E8F0',
+  borderStrong: '#CBD5E1',
+  accent: '#4F46E5',
   accentInk: '#FFFFFF',
-  accentSoft: '#FCECE6',
-  success: '#1D6B48',
-  successSoft: '#E6F2EC',
-  warning: '#A66000',
-  warningSoft: '#F9EFE0',
-  danger: '#BF2C1E',
-  dangerSoft: '#FAE8E6',
+  accentSoft: '#EEF2FF',
+  success: '#10B981',
+  successSoft: '#ECFDF5',
+  warning: '#F59E0B',
+  warningSoft: '#FFFBEB',
+  danger: '#EF4444',
+  dangerSoft: '#FEF2F2',
   statusBarStyle: 'dark',
   uiFontRegular: FONTS.sansRegular,
   uiFontMedium: FONTS.sansMedium,
   uiFontSemiBold: FONTS.sansSemiBold,
   uiFontBold: FONTS.sansBold,
+  uiFontDisplay: FONTS.momoDisplay,
   fontScale: 1,
 };
 
 export const CHARCOAL_THEME: ThemePalette = {
   mode: 'charcoal',
-  bg: '#111110',
-  surface: '#191917',
-  well: '#222220',
-  ink: '#F2F0EA',
-  inkSecondary: '#A8A59D',
-  inkMuted: '#75726B',
-  border: '#2C2B27',
-  borderStrong: '#F2F0EA',
-  accent: '#FF5A26',
-  accentInk: '#111110',
-  accentSoft: '#331B12',
-  success: '#3CA374',
-  successSoft: '#162920',
-  warning: '#E0922B',
-  warningSoft: '#2E2212',
-  danger: '#E35649',
-  dangerSoft: '#2E1715',
+  bg: '#0B0F19',
+  surface: '#131A2A',
+  well: '#1B2438',
+  ink: '#F8FAFC',
+  inkSecondary: '#94A3B8',
+  inkMuted: '#64748B',
+  border: '#1E293B',
+  borderStrong: '#334155',
+  accent: '#6366F1',
+  accentInk: '#FFFFFF',
+  accentSoft: 'rgba(99, 102, 241, 0.18)',
+  success: '#10B981',
+  successSoft: 'rgba(16, 185, 129, 0.16)',
+  warning: '#F59E0B',
+  warningSoft: 'rgba(245, 158, 11, 0.16)',
+  danger: '#EF4444',
+  dangerSoft: 'rgba(239, 68, 68, 0.16)',
   statusBarStyle: 'light',
   uiFontRegular: FONTS.sansRegular,
   uiFontMedium: FONTS.sansMedium,
   uiFontSemiBold: FONTS.sansSemiBold,
   uiFontBold: FONTS.sansBold,
+  uiFontDisplay: FONTS.momoDisplay,
   fontScale: 1,
 };
 
@@ -127,35 +143,59 @@ export const ACCENT_PRESETS: Record<
     charcoal: { accent: string; accentInk: string; accentSoft: string };
   }
 > = {
-  vermilion: {
-    label: 'Cam Tín Hiệu',
-    paper: { accent: '#E84A1A', accentInk: '#FFFFFF', accentSoft: '#FCECE6' },
-    charcoal: { accent: '#FF5A26', accentInk: '#111110', accentSoft: '#331B12' },
+  indigo: {
+    label: 'Indigo Fintech',
+    paper: { accent: '#4F46E5', accentInk: '#FFFFFF', accentSoft: '#EEF2FF' },
+    charcoal: {
+      accent: '#6366F1',
+      accentInk: '#FFFFFF',
+      accentSoft: 'rgba(99, 102, 241, 0.18)',
+    },
   },
   cobalt: {
-    label: 'Xanh Cobalt',
-    paper: { accent: '#1E5CE6', accentInk: '#FFFFFF', accentSoft: '#E7EEFC' },
-    charcoal: { accent: '#4E88FF', accentInk: '#111110', accentSoft: '#14223B' },
+    label: 'Royal Bento',
+    paper: { accent: '#2563EB', accentInk: '#FFFFFF', accentSoft: '#DBEAFE' },
+    charcoal: {
+      accent: '#3B82F6',
+      accentInk: '#FFFFFF',
+      accentSoft: 'rgba(59, 130, 246, 0.18)',
+    },
   },
   emerald: {
-    label: 'Xanh Ngọc',
-    paper: { accent: '#187A4E', accentInk: '#FFFFFF', accentSoft: '#E4F3EC' },
-    charcoal: { accent: '#32B376', accentInk: '#111110', accentSoft: '#132B20' },
+    label: 'Emerald',
+    paper: { accent: '#059669', accentInk: '#FFFFFF', accentSoft: '#ECFDF5' },
+    charcoal: {
+      accent: '#10B981',
+      accentInk: '#FFFFFF',
+      accentSoft: 'rgba(16, 185, 129, 0.18)',
+    },
+  },
+  vermilion: {
+    label: 'Cam Tín Hiệu',
+    paper: { accent: '#EA580C', accentInk: '#FFFFFF', accentSoft: '#FFF7ED' },
+    charcoal: {
+      accent: '#FB923C',
+      accentInk: '#0F172A',
+      accentSoft: 'rgba(251, 146, 60, 0.18)',
+    },
   },
   amber: {
     label: 'Vàng Hổ Phách',
-    paper: { accent: '#BA6B00', accentInk: '#FFFFFF', accentSoft: '#F8EFE0' },
-    charcoal: { accent: '#F0A030', accentInk: '#111110', accentSoft: '#2E2110' },
+    paper: { accent: '#D97706', accentInk: '#FFFFFF', accentSoft: '#FFFBEB' },
+    charcoal: {
+      accent: '#FBBF24',
+      accentInk: '#0F172A',
+      accentSoft: 'rgba(251, 191, 36, 0.18)',
+    },
   },
   crimson: {
-    label: 'Đỏ Đậm',
-    paper: { accent: '#C92A2A', accentInk: '#FFFFFF', accentSoft: '#FAE7E7' },
-    charcoal: { accent: '#F05454', accentInk: '#111110', accentSoft: '#301515' },
-  },
-  indigo: {
-    label: 'Chàm Mực',
-    paper: { accent: '#5338D4', accentInk: '#FFFFFF', accentSoft: '#EDE9FB' },
-    charcoal: { accent: '#8A73FF', accentInk: '#111110', accentSoft: '#1F1938' },
+    label: 'Đỏ Rubi',
+    paper: { accent: '#E11D48', accentInk: '#FFFFFF', accentSoft: '#FFF1F2' },
+    charcoal: {
+      accent: '#FB7185',
+      accentInk: '#0F172A',
+      accentSoft: 'rgba(251, 113, 133, 0.18)',
+    },
   },
 };
 
@@ -168,15 +208,41 @@ export const FONT_PRESETS: Record<
     medium: string;
     semiBold: string;
     bold: string;
+    display?: string;
   }
 > = {
-  vietnam: {
-    label: 'Be Vietnam Pro',
-    sample: 'Chữ hiện đại, rõ dấu tiếng Việt',
+  momotrust: {
+    label: 'MoMo Trust Sans',
+    sample: 'Chuẩn ví MoMo — mềm mại, rõ số dư',
     regular: FONTS.sansRegular,
     medium: FONTS.sansMedium,
     semiBold: FONTS.sansSemiBold,
     bold: FONTS.sansBold,
+    display: FONTS.momoDisplay,
+  },
+  inter: {
+    label: 'Inter (Ngân hàng)',
+    sample: 'Chuẩn app Bank & Fintech toàn cầu',
+    regular: FONTS.interRegular,
+    medium: FONTS.interMedium,
+    semiBold: FONTS.interSemiBold,
+    bold: FONTS.interBold,
+  },
+  jakarta: {
+    label: 'Plus Jakarta Sans',
+    sample: 'Hiện đại chuẩn Neo-Bank & Ví số',
+    regular: FONTS.jakartaRegular,
+    medium: FONTS.jakartaMedium,
+    semiBold: FONTS.jakartaSemiBold,
+    bold: FONTS.jakartaBold,
+  },
+  vietnam: {
+    label: 'Be Vietnam Pro',
+    sample: 'Chữ hiện đại, rõ dấu tiếng Việt',
+    regular: FONTS.vietnamRegular,
+    medium: FONTS.vietnamMedium,
+    semiBold: FONTS.vietnamSemiBold,
+    bold: FONTS.vietnamBold,
   },
   mono: {
     label: 'JetBrains Mono',
@@ -187,8 +253,8 @@ export const FONT_PRESETS: Record<
     bold: FONTS.monoBold,
   },
   system: {
-    label: 'Hệ thống',
-    sample: 'Phông chữ mặc định của thiết bị',
+    label: 'Hệ thống (SF/Roboto)',
+    sample: 'Phông gốc iOS SF Pro & Android Roboto',
     regular: FONTS.fallbackSans,
     medium: FONTS.fallbackSans,
     semiBold: FONTS.fallbackSans,
@@ -219,13 +285,13 @@ const INK_OVERRIDES: Record<
   Record<InkContrastId, { ink: string; inkSecondary: string; inkMuted: string }>
 > = {
   paper: {
-    default: { ink: '#141413', inkSecondary: '#54524C', inkMuted: '#858178' },
-    high: { ink: '#000000', inkSecondary: '#222220', inkMuted: '#575550' },
+    default: { ink: '#0F172A', inkSecondary: '#475569', inkMuted: '#94A3B8' },
+    high: { ink: '#020617', inkSecondary: '#1E293B', inkMuted: '#475569' },
     warm: { ink: '#2F271E', inkSecondary: '#665A4C', inkMuted: '#918474' },
   },
   charcoal: {
-    default: { ink: '#F2F0EA', inkSecondary: '#A8A59D', inkMuted: '#75726B' },
-    high: { ink: '#FFFFFF', inkSecondary: '#D4D1C9', inkMuted: '#99968E' },
+    default: { ink: '#F8FAFC', inkSecondary: '#94A3B8', inkMuted: '#64748B' },
+    high: { ink: '#FFFFFF', inkSecondary: '#E2E8F0', inkMuted: '#94A3B8' },
     warm: { ink: '#F2E5CF', inkSecondary: '#BFA98B', inkMuted: '#8A7860' },
   },
 };
@@ -233,8 +299,8 @@ const INK_OVERRIDES: Record<
 export function createDefaultSettings(mode: ThemeMode = 'paper'): AppSettings {
   return {
     themeMode: mode,
-    accentColor: 'vermilion',
-    fontFamily: 'vietnam',
+    accentColor: 'indigo',
+    fontFamily: 'momotrust',
     fontScale: 'normal',
     inkContrast: 'default',
     hapticsEnabled: true,
@@ -252,8 +318,8 @@ export function resolveTheme(settings: AppSettings): ThemePalette {
   const base = THEMES[settings.themeMode] ?? PAPER_THEME;
   const accentSet =
     ACCENT_PRESETS[settings.accentColor]?.[settings.themeMode] ??
-    ACCENT_PRESETS.vermilion[settings.themeMode];
-  const fontSet = FONT_PRESETS[settings.fontFamily] ?? FONT_PRESETS.vietnam;
+    ACCENT_PRESETS.indigo[settings.themeMode];
+  const fontSet = FONT_PRESETS[settings.fontFamily] ?? FONT_PRESETS.momotrust;
   const inkSet =
     INK_OVERRIDES[settings.themeMode]?.[settings.inkContrast] ??
     INK_OVERRIDES[settings.themeMode].default;
@@ -267,6 +333,7 @@ export function resolveTheme(settings: AppSettings): ThemePalette {
     uiFontMedium: fontSet.medium,
     uiFontSemiBold: fontSet.semiBold,
     uiFontBold: fontSet.bold,
+    uiFontDisplay: fontSet.display ?? fontSet.bold,
     fontScale: scale,
   };
 }
@@ -277,9 +344,10 @@ export function scaleFont(size: number, theme: ThemePalette): number {
 
 export const RADII = {
   none: 0,
-  xs: 3,
-  sm: 6,
-  md: 8,
+  xs: 10,
+  sm: 14,
+  md: 18,
+  lg: 24,
 };
 
 export const SPACING = {

@@ -25,10 +25,15 @@ import {
   RotateCcw,
   ScanText,
   Flashlight,
+  Wallet,
   X,
 } from 'lucide-react-native';
 import { FONTS, RADII, ThemePalette, scaleFont } from '../theme/tokens';
-import { OcrLangMode } from '../types/app';
+import { OcrLangMode, QuickExpenseDraft } from '../types/app';
+import {
+  extractSuggestedExpenseAmount,
+  formatVnd,
+} from '../engines/expenseEngine';
 import { normalizeOcrText } from '../engines/textNormalizer';
 import { runImageOcr } from '../services/ocrService';
 import { TactileButton } from '../components/TactileButton';
@@ -56,6 +61,7 @@ interface OcrScreenProps {
   onNotify: (msg: string) => void;
   onSaveToVault: (title: string, content: string, imageUri?: string) => void;
   onSendToQr: (text: string) => void;
+  onQuickAddExpense?: (draft: Omit<QuickExpenseDraft, 'id'>) => void;
 }
 
 interface LoadedPhoto {
@@ -99,6 +105,7 @@ export const OcrScreen = React.memo(function OcrScreen({
   onNotify,
   onSaveToVault,
   onSendToQr,
+  onQuickAddExpense,
 }: OcrScreenProps) {
   const [langMode, setLangMode] = useState<OcrLangMode>(defaultLang);
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
@@ -127,6 +134,11 @@ export const OcrScreen = React.memo(function OcrScreen({
   const normalized = useMemo(
     () => normalizeOcrText(extractedText, autoNormalize),
     [extractedText, autoNormalize]
+  );
+
+  const suggestedAmount = useMemo(
+    () => extractSuggestedExpenseAmount(normalized.text),
+    [normalized.text]
   );
 
   const entityLines = useMemo(() => {
@@ -605,6 +617,27 @@ export const OcrScreen = React.memo(function OcrScreen({
             onPress={() => onSendToQr(normalized.text)}
           />
         </View>
+        {onQuickAddExpense && normalized.text ? (
+          <TactileButton
+            label={
+              suggestedAmount
+                ? `+ GHI CHI TIÊU (${formatVnd(suggestedAmount)})`
+                : '+ CHUYỂN SANG CHI TIÊU'
+            }
+            theme={theme}
+            mono
+            size="sm"
+            icon={<Wallet size={13} color={theme.success} />}
+            onPress={() => {
+              const firstLine = normalized.text.split('\n')[0]?.trim() || 'Hóa đơn OCR';
+              onQuickAddExpense({
+                amount: suggestedAmount,
+                category: 'shopping',
+                note: firstLine.slice(0, 48),
+              });
+            }}
+          />
+        ) : null}
       </View>
 
       {/* Structured Extracted Information Below Output Box (sđt : ..., email : ...) */}

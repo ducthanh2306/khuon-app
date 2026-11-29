@@ -3,11 +3,14 @@ import {
   Animated,
   Appearance,
   Easing,
+  Modal,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { X } from 'lucide-react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
@@ -17,6 +20,19 @@ import {
   initialWindowMetrics,
 } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
+import { MomoTrustSans_400Regular } from '@expo-google-fonts/momo-trust-sans/400Regular';
+import { MomoTrustSans_500Medium } from '@expo-google-fonts/momo-trust-sans/500Medium';
+import { MomoTrustSans_600SemiBold } from '@expo-google-fonts/momo-trust-sans/600SemiBold';
+import { MomoTrustSans_700Bold } from '@expo-google-fonts/momo-trust-sans/700Bold';
+import { MomoTrustDisplay_400Regular } from '@expo-google-fonts/momo-trust-display/400Regular';
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
+import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
+import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
+import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
+import { PlusJakartaSans_400Regular } from '@expo-google-fonts/plus-jakarta-sans/400Regular';
+import { PlusJakartaSans_500Medium } from '@expo-google-fonts/plus-jakarta-sans/500Medium';
+import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-sans/600SemiBold';
+import { PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans/700Bold';
 import { BeVietnamPro_400Regular } from '@expo-google-fonts/be-vietnam-pro/400Regular';
 import { BeVietnamPro_500Medium } from '@expo-google-fonts/be-vietnam-pro/500Medium';
 import { BeVietnamPro_600SemiBold } from '@expo-google-fonts/be-vietnam-pro/600SemiBold';
@@ -37,6 +53,7 @@ import {
   PomodoroStats,
   PomodoroTask,
   QrHistoryItem,
+  QuickExpenseDraft,
   SavedBankAccount,
   SnippetItem,
   StudySubject,
@@ -59,6 +76,7 @@ import {
 } from './src/services/storage';
 import { createDefaultBudgetConfig, getLocalDateKey } from './src/engines/expenseEngine';
 import { setHapticsEnabled } from './src/services/haptics';
+import { usePomodoroTimer } from './src/hooks/usePomodoroTimer';
 import { AppHeader } from './src/components/AppHeader';
 import { ChannelBar } from './src/components/ChannelBar';
 import { VaultScreen } from './src/screens/VaultScreen';
@@ -82,6 +100,19 @@ if (Platform.OS !== 'web') {
 
 function AppShell() {
   const [fontsLoaded, fontError] = useFonts({
+    MomoTrustSans_400Regular,
+    MomoTrustSans_500Medium,
+    MomoTrustSans_600SemiBold,
+    MomoTrustSans_700Bold,
+    MomoTrustDisplay_400Regular,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
     BeVietnamPro_400Regular,
     BeVietnamPro_500Medium,
     BeVietnamPro_600SemiBold,
@@ -98,8 +129,8 @@ function AppShell() {
     ocr: false,
     time: false,
     expense: false,
-    settings: false,
   });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(() =>
     createDefaultSettings(
@@ -125,6 +156,8 @@ function AppShell() {
   const [qrInitialGenText, setQrInitialGenText] = useState<string | undefined>(
     undefined
   );
+  const [quickExpenseDraft, setQuickExpenseDraft] =
+    useState<QuickExpenseDraft | null>(null);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -396,6 +429,31 @@ function AppShell() {
     setQrInitialGenText(undefined);
   }, []);
 
+  const handleQuickAddExpense = useCallback(
+    (draft: Omit<QuickExpenseDraft, 'id'>) => {
+      setQuickExpenseDraft({
+        id: `exp-draft-${Date.now()}`,
+        ...draft,
+      });
+      handleSelectTab('expense');
+      notify('Đã điền sẵn khoản chi — kiểm tra và chạm + Ghi');
+    },
+    [handleSelectTab, notify]
+  );
+
+  const handleConsumeQuickExpenseDraft = useCallback(() => {
+    setQuickExpenseDraft(null);
+  }, []);
+
+  const pomodoro = usePomodoroTimer({
+    settings,
+    pomodoroTasks,
+    onSavePomodoroTasks: handleSavePomodoroTasks,
+    pomodoroStats,
+    onSavePomodoroStats: handleSavePomodoroStats,
+    onNotify: notify,
+  });
+
   if (!isAppReady) {
     if (Platform.OS !== 'web') {
       return null;
@@ -437,7 +495,12 @@ function AppShell() {
           <AppHeader
             activeTab={activeTab}
             theme={theme}
+            pomodoroRunning={pomodoro.running}
+            pomodoroSecondsLeft={pomodoro.secondsLeft}
+            pomodoroTotalSeconds={pomodoro.totalPhaseSec}
+            onPressPomodoroPill={() => handleSelectTab('time')}
             onToggleTheme={handleToggleTheme}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
 
           <Animated.View style={[styles.screenBody, { opacity: tabOpacity }]}>
@@ -451,6 +514,12 @@ function AppShell() {
                 theme={theme}
                 snippets={snippets}
                 onSaveSnippets={handleSaveSnippets}
+                expenses={expenses}
+                budgetConfig={budgetConfig}
+                savedBanks={savedBanks}
+                pomodoro={pomodoro}
+                pomodoroStats={pomodoroStats}
+                onNavigateTab={handleSelectTab}
                 onNotify={notify}
                 onSendToQr={handleSendToQr}
               />
@@ -476,6 +545,7 @@ function AppShell() {
                   onConsumeInitialGenText={handleConsumeInitialGenText}
                   onNotify={notify}
                   onSaveToVault={handleQuickSaveToVault}
+                  onQuickAddExpense={handleQuickAddExpense}
                 />
               </View>
             ) : null}
@@ -495,6 +565,7 @@ function AppShell() {
                   onNotify={notify}
                   onSaveToVault={handleQuickSaveToVault}
                   onSendToQr={handleSendToQr}
+                  onQuickAddExpense={handleQuickAddExpense}
                 />
               </View>
             ) : null}
@@ -510,10 +581,10 @@ function AppShell() {
                   theme={theme}
                   settings={settings}
                   onUpdateSettings={handleUpdateSettings}
+                  pomodoro={pomodoro}
                   pomodoroTasks={pomodoroTasks}
                   onSavePomodoroTasks={handleSavePomodoroTasks}
                   pomodoroStats={pomodoroStats}
-                  onSavePomodoroStats={handleSavePomodoroStats}
                   timeTasks={timeTasks}
                   onSaveTimeTasks={handleSaveTimeTasks}
                   subjects={studySubjects}
@@ -536,34 +607,8 @@ function AppShell() {
                   onSaveExpenses={handleSaveExpenses}
                   budgetConfig={budgetConfig}
                   onSaveBudgetConfig={handleSaveBudgetConfig}
-                  onNotify={notify}
-                />
-              </View>
-            ) : null}
-
-            {mountedTabs.settings ? (
-              <View
-                style={[
-                  styles.tabPane,
-                  activeTab !== 'settings' && styles.hiddenPane,
-                ]}
-              >
-                <SettingsScreen
-                  theme={theme}
-                  settings={settings}
-                  onUpdateSettings={handleUpdateSettings}
-                  snippets={snippets}
-                  qrHistory={qrHistory}
-                  extraBackupData={{
-                    savedBanks,
-                    pomodoroTasks,
-                    timeTasks,
-                    studySubjects,
-                    expenses,
-                    budgetConfig,
-                  }}
-                  onImportBackup={handleImportBackup}
-                  onClearQrHistory={handleClearQrHistory}
+                  quickDraft={quickExpenseDraft}
+                  onConsumeQuickDraft={handleConsumeQuickExpenseDraft}
                   onNotify={notify}
                 />
               </View>
@@ -602,6 +647,83 @@ function AppShell() {
             onSelect={handleSelectTab}
             theme={theme}
           />
+
+          <Modal
+            visible={settingsOpen}
+            animationType="slide"
+            transparent
+            onRequestClose={() => setSettingsOpen(false)}
+          >
+            <View style={styles.settingsOverlay}>
+              <View
+                style={[
+                  styles.settingsSheet,
+                  {
+                    backgroundColor: theme.bg,
+                    borderColor: theme.border,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.settingsHead,
+                    {
+                      backgroundColor: theme.surface,
+                      borderBottomColor: theme.border,
+                    },
+                  ]}
+                >
+                  <View>
+                    <Text
+                      style={[
+                        styles.settingsTitle,
+                        { color: theme.ink, fontFamily: theme.uiFontBold },
+                      ]}
+                    >
+                      Cài đặt &amp; Hệ thống
+                    </Text>
+                    <Text
+                      style={[
+                        styles.settingsSub,
+                        { color: theme.inkMuted, fontFamily: theme.uiFontRegular },
+                      ]}
+                    >
+                      Màu nhấn, phông chữ, OCR, VietQR API &amp; Sao lưu JSON
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => setSettingsOpen(false)}
+                    hitSlop={10}
+                    style={[
+                      styles.settingsCloseBtn,
+                      { backgroundColor: theme.well, borderColor: theme.border },
+                    ]}
+                  >
+                    <X size={18} color={theme.ink} />
+                  </Pressable>
+                </View>
+
+                <SettingsScreen
+                  theme={theme}
+                  settings={settings}
+                  onUpdateSettings={handleUpdateSettings}
+                  snippets={snippets}
+                  qrHistory={qrHistory}
+                  extraBackupData={{
+                    savedBanks,
+                    pomodoroTasks,
+                    timeTasks,
+                    studySubjects,
+                    expenses,
+                    budgetConfig,
+                  }}
+                  onImportBackup={handleImportBackup}
+                  onClearQrHistory={handleClearQrHistory}
+                  onNotify={notify}
+                />
+              </View>
+            </View>
+          </Modal>
         </Animated.View>
       </View>
     </SafeAreaView>
@@ -649,24 +771,64 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 14,
     right: 14,
-    bottom: 12,
+    bottom: 28,
     borderWidth: 1,
-    borderRadius: RADII.xs,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    borderRadius: RADII.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   toastDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 1,
+    width: 7,
+    height: 7,
+    borderRadius: 999,
   },
   toastText: {
     fontFamily: FONTS.monoMedium,
     fontSize: 11.5,
     letterSpacing: 0.3,
     flex: 1,
+  },
+  settingsOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  settingsSheet: {
+    width: '100%',
+    maxWidth: 520,
+    height: '88%',
+    borderTopLeftRadius: RADII.lg,
+    borderTopRightRadius: RADII.lg,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    overflow: 'hidden',
+  },
+  settingsHead: {
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  settingsTitle: {
+    fontSize: 16,
+  },
+  settingsSub: {
+    fontSize: 11.5,
+    marginTop: 1,
+  },
+  settingsCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

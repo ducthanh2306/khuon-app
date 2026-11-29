@@ -38,6 +38,7 @@ import {
   Share2,
   Star,
   Trash2,
+  Wallet,
   Wifi,
   X,
 } from 'lucide-react-native';
@@ -45,6 +46,7 @@ import { FONTS, RADII, ThemePalette, scaleFont } from '../theme/tokens';
 import {
   ParsedQrPayload,
   QrHistoryItem,
+  QuickExpenseDraft,
   SavedBankAccount,
 } from '../types/app';
 import {
@@ -115,6 +117,7 @@ interface QrScreenProps {
   onConsumeInitialGenText?: () => void;
   onNotify: (msg: string) => void;
   onSaveToVault: (title: string, content: string, imageUri?: string) => void;
+  onQuickAddExpense?: (draft: Omit<QuickExpenseDraft, 'id'>) => void;
 }
 
 function clampZoom(z: number): number {
@@ -134,6 +137,7 @@ export const QrScreen = React.memo(function QrScreen({
   onConsumeInitialGenText,
   onNotify,
   onSaveToVault,
+  onQuickAddExpense,
 }: QrScreenProps) {
   const { height: windowHeight } = useWindowDimensions();
   const viewfinderHeight = Math.round(
@@ -210,12 +214,26 @@ export const QrScreen = React.memo(function QrScreen({
   ).current;
 
   useEffect(() => {
-    if (initialGenText) {
-      setSubMode('generate');
+    if (!initialGenText) return;
+    setSubMode('generate');
+    const parsed = parseQrPayload(initialGenText);
+    if (parsed.kind === 'vietqr') {
+      nameEditedManuallyRef.current = false;
+      setGenType('vietqr');
+      setSelectedBankBin(parsed.bankBin);
+      setVietAccount(parsed.accountNumber);
+      if (parsed.amount) setVietAmount(parsed.amount);
+      if (parsed.purpose) setVietPurpose(parsed.purpose);
+    } else if (parsed.kind === 'wifi') {
+      setGenType('wifi');
+      setWifiSsid(parsed.ssid);
+      setWifiPass(parsed.password);
+      setWifiSec(parsed.security === 'nopass' ? 'nopass' : 'WPA');
+    } else {
       setGenType('text');
       setGenText(initialGenText);
-      onConsumeInitialGenText?.();
     }
+    onConsumeInitialGenText?.();
   }, [initialGenText, onConsumeInitialGenText]);
 
   const recordDecodedPayload = (raw: string) => {
@@ -681,19 +699,45 @@ export const QrScreen = React.memo(function QrScreen({
                 </Pressable>
               ) : null}
 
-              <TactileButton
-                label="+ LƯU STK VÀO KHO MÃ"
-                theme={theme}
-                variant="primary"
-                mono
-                icon={<BookmarkPlus size={14} color={theme.accentInk} />}
-                onPress={() =>
-                  onSaveToVault(
-                    `${payload.bankShortName} · ${payload.accountNumber}`,
-                    `${payload.bankName} · ${payload.accountNumber}${payload.purpose ? ` · ${payload.purpose}` : ''}`
-                  )
-                }
-              />
+              <View style={styles.rowBtns}>
+                <TactileButton
+                  label="+ LƯU KHO MÃ"
+                  theme={theme}
+                  variant="primary"
+                  mono
+                  size="sm"
+                  icon={<BookmarkPlus size={14} color={theme.accentInk} />}
+                  onPress={() =>
+                    onSaveToVault(
+                      `${payload.bankShortName} · ${payload.accountNumber}`,
+                      `${payload.bankName} · ${payload.accountNumber}${payload.purpose ? ` · ${payload.purpose}` : ''}`
+                    )
+                  }
+                  style={{ flex: 1 }}
+                />
+                {onQuickAddExpense ? (
+                  <TactileButton
+                    label="+ GHI CHI TIÊU"
+                    theme={theme}
+                    mono
+                    size="sm"
+                    icon={<Wallet size={14} color={theme.accent} />}
+                    onPress={() =>
+                      onQuickAddExpense({
+                        amount: payload.amount ? Number(payload.amount) : undefined,
+                        category: 'shopping',
+                        note: [
+                          `CK ${payload.bankShortName}`,
+                          payload.purpose || payload.accountNumber,
+                        ]
+                          .filter(Boolean)
+                          .join(' · '),
+                      })
+                    }
+                    style={{ flex: 1 }}
+                  />
+                ) : null}
+              </View>
             </View>
           ) : null}
 
@@ -1734,6 +1778,27 @@ export const QrScreen = React.memo(function QrScreen({
                         style={{ flex: 1 }}
                       />
                     </View>
+                    {genType === 'vietqr' && onQuickAddExpense ? (
+                      <TactileButton
+                        label="+ GHI KHOẢN NÀY VÀO CHI TIÊU"
+                        theme={theme}
+                        mono
+                        size="sm"
+                        icon={<Wallet size={13} color={theme.success} />}
+                        onPress={() =>
+                          onQuickAddExpense({
+                            amount: vietAmount ? Number(vietAmount) : undefined,
+                            category: 'shopping',
+                            note: [
+                              `CK ${selectedBankInfo.short}`,
+                              vietPurpose.trim() || vietAccount.trim(),
+                            ]
+                              .filter(Boolean)
+                              .join(' · '),
+                          })
+                        }
+                      />
+                    ) : null}
                   </View>
                 ) : null}
               </View>

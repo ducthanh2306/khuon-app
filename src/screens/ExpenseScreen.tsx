@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -24,6 +24,7 @@ import {
   ExpenseBudgetConfig,
   ExpenseCategoryId,
   ExpenseEntry,
+  QuickExpenseDraft,
 } from '../types/app';
 import {
   EXPENSE_CATEGORIES,
@@ -43,6 +44,8 @@ interface ExpenseScreenProps {
   onSaveExpenses: (entries: ExpenseEntry[]) => void;
   budgetConfig: ExpenseBudgetConfig;
   onSaveBudgetConfig: (cfg: ExpenseBudgetConfig) => void;
+  quickDraft?: QuickExpenseDraft | null;
+  onConsumeQuickDraft?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -54,6 +57,8 @@ export const ExpenseScreen = React.memo(function ExpenseScreen({
   onSaveExpenses,
   budgetConfig,
   onSaveBudgetConfig,
+  quickDraft,
+  onConsumeQuickDraft,
   onNotify,
 }: ExpenseScreenProps) {
   const now = new Date();
@@ -67,6 +72,21 @@ export const ExpenseScreen = React.memo(function ExpenseScreen({
   const [selectedCat, setSelectedCat] = useState<ExpenseCategoryId>('food');
   const [note, setNote] = useState('');
   const [entryDate, setEntryDate] = useState(todayKey);
+
+  useEffect(() => {
+    if (!quickDraft) return;
+    if (quickDraft.amount && quickDraft.amount > 0) {
+      setAmountRaw(String(Math.round(quickDraft.amount)));
+    }
+    if (quickDraft.category) {
+      setSelectedCat(quickDraft.category);
+    }
+    if (quickDraft.note) {
+      setNote(quickDraft.note);
+    }
+    setEntryDate(todayKey);
+    onConsumeQuickDraft?.();
+  }, [quickDraft, todayKey, onConsumeQuickDraft]);
 
   // Chart period selector state
   const [chartMode, setChartMode] = useState<'month' | 'year'>('month');
@@ -211,13 +231,20 @@ export const ExpenseScreen = React.memo(function ExpenseScreen({
         <View
           style={[
             styles.heroCard,
-            { backgroundColor: theme.surface, borderColor: theme.border },
+            {
+              backgroundColor: snapshot.isOverMonthlyBudget
+                ? theme.danger
+                : theme.accent,
+              borderColor: snapshot.isOverMonthlyBudget
+                ? theme.danger
+                : theme.accent,
+            },
           ]}
         >
           <View style={styles.rowBetween}>
             <View style={styles.heroTitleRow}>
-              <Wallet size={15} color={theme.accent} />
-              <Text style={[styles.sectionTag, { color: theme.inkMuted }]}>
+              <Wallet size={14} color={theme.accentInk} />
+              <Text style={[styles.sectionTag, { color: theme.accentInk, opacity: 0.9 }]}>
                 NGÂN SÁCH CÒN LẠI THÁNG {now.getMonth() + 1}
               </Text>
             </View>
@@ -226,31 +253,30 @@ export const ExpenseScreen = React.memo(function ExpenseScreen({
               hitSlop={6}
               style={[
                 styles.limitBtn,
-                { borderColor: theme.border, backgroundColor: theme.well },
+                {
+                  borderColor: 'rgba(255,255,255,0.28)',
+                  backgroundColor: 'rgba(255,255,255,0.18)',
+                },
               ]}
             >
-              <Sliders size={12} color={theme.accent} />
-              <Text style={[styles.limitBtnText, { color: theme.ink }]}>
+              <Sliders size={12} color={theme.accentInk} />
+              <Text style={[styles.limitBtnText, { color: theme.accentInk }]}>
                 HẠN MỨC
               </Text>
             </Pressable>
           </View>
 
-          <Text
-            style={[
-              styles.heroRemainingVal,
-              {
-                color: snapshot.isOverMonthlyBudget ? theme.danger : theme.ink,
-              },
-            ]}
-          >
+          <Text style={[styles.heroRemainingVal, { color: theme.accentInk }]}>
             {formatVnd(snapshot.monthRemaining)}
           </Text>
 
           <View
             style={[
               styles.budgetProgressTrack,
-              { backgroundColor: theme.well, borderColor: theme.border },
+              {
+                backgroundColor: 'rgba(255,255,255,0.24)',
+                borderColor: 'transparent',
+              },
             ]}
           >
             <View
@@ -258,21 +284,17 @@ export const ExpenseScreen = React.memo(function ExpenseScreen({
                 styles.budgetProgressFill,
                 {
                   width: `${monthBudgetPct}%`,
-                  backgroundColor: snapshot.isOverMonthlyBudget
-                    ? theme.danger
-                    : monthBudgetPct > 80
-                      ? theme.warning
-                      : theme.accent,
+                  backgroundColor: theme.accentInk,
                 },
               ]}
             />
           </View>
 
           <View style={styles.rowBetween}>
-            <Text style={[styles.monoSub, { color: theme.inkMuted }]}>
+            <Text style={[styles.monoSub, { color: theme.accentInk, opacity: 0.88 }]}>
               ĐÃ CHI: {formatVnd(snapshot.monthSpent)}
             </Text>
-            <Text style={[styles.monoSub, { color: theme.inkMuted }]}>
+            <Text style={[styles.monoSub, { color: theme.accentInk, opacity: 0.88 }]}>
               NGÂN SÁCH: {formatVnd(snapshot.monthlyBudget)}
             </Text>
           </View>
@@ -282,70 +304,48 @@ export const ExpenseScreen = React.memo(function ExpenseScreen({
             <View
               style={[
                 styles.kpiBox,
-                { backgroundColor: theme.well, borderColor: theme.border },
+                {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                  borderColor: 'rgba(255,255,255,0.2)',
+                },
               ]}
             >
               <View style={styles.kpiHead}>
-                <ShieldCheck
-                  size={13}
-                  color={snapshot.isOverDailySafe ? theme.danger : theme.success}
-                />
-                <Text style={[styles.kpiTag, { color: theme.inkMuted }]}>
-                  HẠN MỨC AN TOÀN / NGÀY
+                <ShieldCheck size={13} color={theme.accentInk} />
+                <Text style={[styles.kpiTag, { color: theme.accentInk, opacity: 0.9 }]}>
+                  AN TOÀN / NGÀY
                 </Text>
               </View>
-              <Text style={[styles.kpiBig, { color: theme.ink }]}>
+              <Text style={[styles.kpiBig, { color: theme.accentInk }]}>
                 {formatVnd(snapshot.dailySafeLimit)}
               </Text>
-              <Text
-                style={[
-                  styles.kpiFoot,
-                  {
-                    color:
-                      snapshot.todaySafeRemaining < 0
-                        ? theme.danger
-                        : theme.success,
-                  },
-                ]}
-              >
+              <Text style={[styles.kpiFoot, { color: theme.accentInk, opacity: 0.92 }]}>
                 {snapshot.todaySafeRemaining >= 0
-                  ? `Hôm nay còn ${formatVnd(snapshot.todaySafeRemaining)}`
-                  : `Vượt hôm nay ${formatVnd(Math.abs(snapshot.todaySafeRemaining))}`}
-              </Text>
-              <Text style={[styles.kpiMicro, { color: theme.inkMuted }]}>
-                {snapshot.isUsingOverride
-                  ? 'Đặt cố định'
-                  : `Chia cho ${snapshot.daysLeftIncludingToday} ngày còn lại`}
+                  ? `Còn ${formatVnd(snapshot.todaySafeRemaining)}`
+                  : `Vượt ${formatVnd(Math.abs(snapshot.todaySafeRemaining))}`}
               </Text>
             </View>
 
             <View
               style={[
                 styles.kpiBox,
-                { backgroundColor: theme.well, borderColor: theme.border },
+                {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                  borderColor: 'rgba(255,255,255,0.2)',
+                },
               ]}
             >
               <View style={styles.kpiHead}>
-                <TrendingDown size={13} color={theme.accent} />
-                <Text style={[styles.kpiTag, { color: theme.inkMuted }]}>
-                  CHI TIÊU HÔM NAY
+                <TrendingDown size={13} color={theme.accentInk} />
+                <Text style={[styles.kpiTag, { color: theme.accentInk, opacity: 0.9 }]}>
+                  CHI HÔM NAY
                 </Text>
               </View>
-              <Text
-                style={[
-                  styles.kpiBig,
-                  {
-                    color: snapshot.isOverDailySafe ? theme.danger : theme.accent,
-                  },
-                ]}
-              >
+              <Text style={[styles.kpiBig, { color: theme.accentInk }]}>
                 {formatVnd(snapshot.todaySpent)}
               </Text>
-              <Text style={[styles.kpiFoot, { color: theme.inkSecondary }]}>
-                Hôm qua: {formatVnd(snapshot.yesterdaySpent)}
-              </Text>
-              <Text style={[styles.kpiMicro, { color: theme.inkMuted }]}>
-                {expenses.filter((e) => e.dateStr === todayKey).length} giao dịch hôm nay
+              <Text style={[styles.kpiFoot, { color: theme.accentInk, opacity: 0.88 }]}>
+                Hôm qua: {formatVnd(snapshot.yesterdaySpent, true)}
               </Text>
             </View>
           </View>
@@ -833,9 +833,9 @@ const styles = StyleSheet.create({
   },
   heroCard: {
     borderWidth: 1,
-    borderRadius: RADII.xs,
-    padding: 14,
-    gap: 10,
+    borderRadius: RADII.lg,
+    padding: 15,
+    gap: 8,
   },
   heroTitleRow: {
     flexDirection: 'row',

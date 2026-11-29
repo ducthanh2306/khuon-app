@@ -19,6 +19,7 @@ import {
   computeExpenseBreakdown,
   computeMonthlyBudgetSnapshot,
   createDefaultBudgetConfig,
+  extractSuggestedExpenseAmount,
 } from '../expenseEngine';
 import {
   computeLineDiff,
@@ -336,5 +337,9 @@ describe('Document Readers & Text Tools', () => {
     const yearChart = computeExpenseBreakdown(entries, 'year', 2026);
     expect(yearChart.totalAmount).toBe(1700000);
     expect(yearChart.slices.length).toBe(3);
+
+    expect(extractSuggestedExpenseAmount('SĐT: 0912345678\nTổng thanh toán: 145.000đ')).toBe(145000);
+    expect(extractSuggestedExpenseAmount('Cà phê sữa 35k')).toBe(35000);
+    expect(extractSuggestedExpenseAmount('Không có số tiền')).toBeUndefined();
   });
 });
