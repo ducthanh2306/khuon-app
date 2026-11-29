@@ -2,7 +2,7 @@
   "expo": {
     "name": "KHUÔN — Kho Mã, QR & OCR",
     "slug": "khuon-app",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -67,7 +67,16 @@
         }
       ],
       "./plugins/withWindowsCmakeFix",
-      "expo-font"
+      "expo-font",
+      "expo-sharing",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "KHUÔN cần quyền lưu và xem ảnh mã QR trong thư viện ảnh.",
+          "savePhotosPermission": "KHUÔN cần quyền lưu ảnh mã QR về máy.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ]
     ],
     "web": {
       "favicon": "./assets/favicon.png",

@@ -1,6 +1,6 @@
 {
   "name": "khuon-app",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/be-vietnam-pro": "^0.4.1",
@@ -16,6 +16,8 @@
     "expo-haptics": "~58.0.8",
     "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
+    "expo-media-library": "~58.0.14",
+    "expo-sharing": "~58.0.24",
     "expo-splash-screen": "~58.0.14",
     "expo-status-bar": "~58.0.5",
     "expo-system-ui": "~58.0.7",

@@ -14,6 +14,12 @@ import {
   parseQrPayload,
   summarizeQrPayload,
 } from '../qrParser';
+import { reconstructSmartOcrLayout } from '../ocrLayout';
+import {
+  computeExpenseBreakdown,
+  computeMonthlyBudgetSnapshot,
+  createDefaultBudgetConfig,
+} from '../expenseEngine';
 import {
   computeLineDiff,
   computeTextMetrics,
@@ -269,5 +275,66 @@ describe('Document Readers & Text Tools', () => {
     );
     expect(res.entities.phones).toContain('0912345678');
     expect(res.entities.emails).toEqual(['shipper@khuon.vn']);
+  });
+
+  it('reconstructs multi-region 3-column OCR boxes into clean scientific sections', () => {
+    const out = reconstructSmartOcrLayout([
+      // Column 1 (left card)
+      { text: 'PHẦN 1: GIAO HÀNG', x: 10, y: 20, width: 140, height: 18 },
+      { text: 'SĐT:   0901234567', x: 10, y: 48, width: 130, height: 18 },
+      // Column 2 (middle card, far X gap)
+      { text: 'PHẦN 2: THANH TOÁN', x: 240, y: 20, width: 150, height: 18 },
+      { text: 'STK:   123456789', x: 240, y: 48, width: 130, height: 18 },
+      // Column 3 (right card, far X gap)
+      { text: 'PHẦN 3: GHI CHÚ', x: 470, y: 20, width: 120, height: 18 },
+      { text: 'Giao  giờ  hành  chính', x: 470, y: 48, width: 150, height: 18 },
+    ]);
+
+    expect(out).toBe(
+      [
+        'PHẦN 1: GIAO HÀNG\nSĐT: 0901234567',
+        'PHẦN 2: THANH TOÁN\nSTK: 123456789',
+        'PHẦN 3: GHI CHÚ\nGiao giờ hành chính',
+      ].join('\n\n')
+    );
+    expect(out).not.toMatch(/ {2}/);
+  });
+
+  it('removes spurious OCR spaces inside contiguous Japanese/Chinese runs', () => {
+    const out = reconstructSmartOcrLayout([
+      { text: '日', x: 10, y: 10, width: 16, height: 20 },
+      { text: '本', x: 30, y: 10, width: 16, height: 20 },
+      { text: '語', x: 50, y: 10, width: 16, height: 20 },
+      { text: 'N1', x: 80, y: 10, width: 22, height: 20 },
+    ]);
+    expect(out).toBe('日本語 N1');
+  });
+
+  it('computes monthly remaining budget, safe daily limit, and period donut percentages', () => {
+    const now = new Date(2026, 10, 29); // Nov 29, 2026 (30 days -> 2 days left: Nov 29, Nov 30)
+    const entries = [
+      { id: '1', amount: 1000000, category: 'food' as const, note: 'Ăn', dateStr: '2026-11-10', createdAt: 1 },
+      { id: '2', amount: 200000, category: 'transport' as const, note: 'Xăng', dateStr: '2026-11-29', createdAt: 2 },
+      { id: '3', amount: 500000, category: 'shopping' as const, note: 'Áo', dateStr: '2026-10-15', createdAt: 3 },
+    ];
+    const cfg = { ...createDefaultBudgetConfig(), monthlyBudget: 3000000 };
+    const snap = computeMonthlyBudgetSnapshot(entries, cfg, now);
+
+    expect(snap.monthSpent).toBe(1200000);
+    expect(snap.monthRemaining).toBe(1800000);
+    expect(snap.todaySpent).toBe(200000);
+    expect(snap.daysLeftIncludingToday).toBe(2);
+    // (3,000,000 - 1,000,000 spent before today) / 2 remaining days = 1,000,000/day
+    expect(snap.autoDailySafeLimit).toBe(1000000);
+    expect(snap.todaySafeRemaining).toBe(800000);
+
+    const novChart = computeExpenseBreakdown(entries, 'month', 2026, 11);
+    expect(novChart.totalAmount).toBe(1200000);
+    expect(novChart.slices[0].category).toBe('food');
+    expect(Math.round(novChart.slices[0].percent)).toBe(83);
+
+    const yearChart = computeExpenseBreakdown(entries, 'year', 2026);
+    expect(yearChart.totalAmount).toBe(1700000);
+    expect(yearChart.slices.length).toBe(3);
   });
 });

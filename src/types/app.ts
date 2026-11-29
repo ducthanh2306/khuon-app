@@ -1,6 +1,6 @@
 export type ThemeMode = 'paper' | 'charcoal';
 
-export type TabKey = 'vault' | 'qr' | 'ocr' | 'settings';
+export type TabKey = 'vault' | 'qr' | 'ocr' | 'time' | 'expense' | 'settings';
 
 export type AccentColorId =
   | 'vermilion'
@@ -32,6 +32,11 @@ export interface AppSettings {
   hapticsEnabled: boolean;
   autoNormalizeOcr: boolean;
   defaultOcrLang: OcrLangMode;
+  vietqrClientId: string;
+  vietqrApiKey: string;
+  pomodoroMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
 }
 
 export type NormalizerPresetId =
@@ -160,4 +165,80 @@ export interface QrHistoryItem {
   kind: QrKind;
   summary: string;
   scannedAt: number;
+}
+
+export interface SavedBankAccount {
+  id: string;
+  bankBin: string;
+  accountNumber: string;
+  accountName?: string;
+  label?: string;
+  pinned?: boolean;
+  useCount: number;
+  updatedAt: number;
+}
+
+export type PomodoroMode = 'focus' | 'short' | 'long';
+
+export interface PomodoroTask {
+  id: string;
+  title: string;
+  done: boolean;
+  estimatedPomos: number;
+  completedPomos: number;
+  createdAt: number;
+}
+
+export interface PomodoroStats {
+  todayDate: string; // YYYY-MM-DD
+  todayCount: number;
+  totalSessions: number;
+  totalMinutes: number;
+}
+
+export type TimeListType = 'todo' | 'noto';
+
+export interface TimeTaskItem {
+  id: string;
+  listType: TimeListType;
+  title: string;
+  done: boolean;
+  priority: 'high' | 'normal';
+  createdAt: number;
+}
+
+export interface StudySubject {
+  id: string;
+  name: string;
+  code?: string;
+  examDate?: string;
+  studyStrategy: string;
+  examStrategy: string;
+  keyKnowledge: string;
+  confidence: 1 | 2 | 3 | 4 | 5;
+  updatedAt: number;
+}
+
+export type ExpenseCategoryId =
+  | 'food'
+  | 'transport'
+  | 'shopping'
+  | 'bills'
+  | 'health'
+  | 'study'
+  | 'other';
+
+export interface ExpenseEntry {
+  id: string;
+  amount: number;
+  category: ExpenseCategoryId;
+  note: string;
+  dateStr: string; // YYYY-MM-DD
+  createdAt: number;
+}
+
+export interface ExpenseBudgetConfig {
+  monthlyBudget: number;
+  dailySafeLimitOverride: number; // 0 = auto calculate remaining / days left
+  categoryLimits: Partial<Record<ExpenseCategoryId, number>>;
 }

@@ -64,12 +64,29 @@ interface LoadedPhoto {
   height: number;
 }
 
-function getNaturalSize(uri: string): Promise<{ width: number; height: number }> {
+async function prepareUprightPhoto(rawUri: string): Promise<LoadedPhoto> {
+  try {
+    // Empty actions bakes EXIF orientation upright and returns exact physical pixels
+    const baked = await ImageManipulator.manipulateAsync(rawUri, [], {
+      compress: 0.95,
+      format: ImageManipulator.SaveFormat.JPEG,
+    });
+    if (baked?.uri && baked.width > 0 && baked.height > 0) {
+      return { uri: baked.uri, width: baked.width, height: baked.height };
+    }
+  } catch {
+    // Fallback to Image.getSize if manipulator fails on exotic formats
+  }
   return new Promise((resolve) => {
     Image.getSize(
-      uri,
-      (width, height) => resolve({ width: Math.max(1, width), height: Math.max(1, height) }),
-      () => resolve({ width: 1200, height: 900 })
+      rawUri,
+      (width, height) =>
+        resolve({
+          uri: rawUri,
+          width: Math.max(1, width),
+          height: Math.max(1, height),
+        }),
+      () => resolve({ uri: rawUri, width: 1200, height: 900 })
     );
   });
 }
@@ -136,13 +153,9 @@ export const OcrScreen = React.memo(function OcrScreen({
         quality: 1,
       });
       if (res.canceled || !res.assets?.length) return;
-      const asset = res.assets[0];
-      const dims =
-        asset.width && asset.height
-          ? { width: asset.width, height: asset.height }
-          : await getNaturalSize(asset.uri);
+      const prepared = await prepareUprightPhoto(res.assets[0].uri);
       setCameraOpen(false);
-      setPhoto({ uri: asset.uri, width: dims.width, height: dims.height });
+      setPhoto(prepared);
       setCropRect(FULL_CROP);
       hapticSuccess();
     } catch {
@@ -171,12 +184,9 @@ export const OcrScreen = React.memo(function OcrScreen({
         onNotify('Không chụp được ảnh');
         return;
       }
-      const dims =
-        pic.width && pic.height
-          ? { width: pic.width, height: pic.height }
-          : await getNaturalSize(pic.uri);
+      const prepared = await prepareUprightPhoto(pic.uri);
       setCameraOpen(false);
-      setPhoto({ uri: pic.uri, width: dims.width, height: dims.height });
+      setPhoto(prepared);
       setCropRect(FULL_CROP);
       hapticSuccess();
     } catch {
@@ -189,27 +199,46 @@ export const OcrScreen = React.memo(function OcrScreen({
   const handleScanRegion = async () => {
     if (!photo || scanning) return;
     setScanning(true);
-    setScanStatus('Đang cắt vùng ảnh đã chọn...');
+    setScanStatus('Đang cắt chuẩn xác vùng ảnh đã chọn...');
     try {
-      const originX = Math.max(0, Math.round(cropRect.x * photo.width));
-      const originY = Math.max(0, Math.round(cropRect.y * photo.height));
+      const originX = Math.max(0, Math.floor(cropRect.x * photo.width));
+      const originY = Math.max(0, Math.floor(cropRect.y * photo.height));
       const width = Math.max(
-        8,
+        16,
         Math.min(photo.width - originX, Math.round(cropRect.w * photo.width))
       );
       const height = Math.max(
-        8,
+        16,
         Math.min(photo.height - originY, Math.round(cropRect.h * photo.height))
       );
 
-      // Always run manipulateAsync to bake EXIF orientation upright & crop region
-      const cropped = await ImageManipulator.manipulateAsync(
-        photo.uri,
-        [{ crop: { originX, originY, width, height } }],
-        { compress: 0.94, format: ImageManipulator.SaveFormat.JPEG }
-      );
+      const isFullImage =
+        cropRect.x <= 0.01 &&
+        cropRect.y <= 0.01 &&
+        cropRect.w >= 0.98 &&
+        cropRect.h >= 0.98;
 
-      const ocrRes = await runImageOcr(cropped.uri, langMode, (msg) => {
+      const actions: ImageManipulator.Action[] = isFullImage
+        ? []
+        : [{ crop: { originX, originY, width, height } }];
+
+      // Gently upscale very small cropped text strips so ML Kit / Tesseract reads crisply
+      if (width < 480 || height < 140) {
+        const scaleUp = Math.min(2.4, Math.max(640 / width, 240 / height));
+        if (scaleUp > 1.05) {
+          actions.push({ resize: { width: Math.round(width * scaleUp) } });
+        }
+      }
+
+      const processed =
+        actions.length > 0
+          ? await ImageManipulator.manipulateAsync(photo.uri, actions, {
+              compress: 0.95,
+              format: ImageManipulator.SaveFormat.JPEG,
+            })
+          : { uri: photo.uri };
+
+      const ocrRes = await runImageOcr(processed.uri, langMode, (msg) => {
         setScanStatus(msg);
       });
 
@@ -424,7 +453,7 @@ export const OcrScreen = React.memo(function OcrScreen({
             onChangeCrop={setCropRect}
             onGestureActive={setScrollLocked}
             theme={theme}
-            stageHeight={315}
+            stageHeight={340}
           />
 
           <View style={styles.cropActions}>

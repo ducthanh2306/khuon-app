@@ -1,5 +1,9 @@
 import { createWorker } from 'tesseract.js';
 import { OcrLangMode } from '../types/app';
+import {
+  OcrSpatialBox,
+  reconstructSmartOcrLayout,
+} from '../engines/ocrLayout';
 
 export interface OcrRunResult {
   rawText: string;
@@ -33,9 +37,36 @@ export async function runImageOcr(
   });
 
   try {
-    const res = await worker.recognize(imageUri);
+    const res = await worker.recognize(imageUri, undefined, {
+      text: true,
+      blocks: true,
+    });
+
+    const boxes: OcrSpatialBox[] = [];
+    for (const block of res.data?.blocks ?? []) {
+      for (const para of block.paragraphs ?? []) {
+        for (const line of para.lines ?? []) {
+          const text = (line.text ?? '').trim();
+          if (!text) continue;
+          const bb = line.bbox;
+          boxes.push({
+            text,
+            x: bb?.x0 ?? 0,
+            y: bb?.y0 ?? 0,
+            width: Math.max(1, (bb?.x1 ?? 1) - (bb?.x0 ?? 0)),
+            height: Math.max(8, (bb?.y1 ?? 16) - (bb?.y0 ?? 0)),
+          });
+        }
+      }
+    }
+
+    const structured =
+      boxes.length > 0
+        ? reconstructSmartOcrLayout(boxes)
+        : res.data?.text ?? '';
+
     return {
-      rawText: res.data?.text ?? '',
+      rawText: structured,
       detectedScripts: [cfg.label],
     };
   } finally {

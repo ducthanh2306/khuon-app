@@ -1,6 +1,10 @@
 import { NativeModules } from 'react-native';
 import MlkitOcr, { DetectorType, OcrLine } from 'rn-mlkit-ocr';
 import { OcrLangMode } from '../types/app';
+import {
+  OcrSpatialBox,
+  reconstructSmartOcrLayout,
+} from '../engines/ocrLayout';
 
 export interface OcrRunResult {
   rawText: string;
@@ -28,6 +32,17 @@ function verticalOverlapRatio(a: OcrLine['frame'], b: OcrLine['frame']): number 
   return inter / minArea;
 }
 
+function lineToSpatialBox(line: OcrLine, script: string): OcrSpatialBox {
+  return {
+    text: line.text,
+    x: line.frame?.x ?? 0,
+    y: line.frame?.y ?? 0,
+    width: Math.max(1, line.frame?.width ?? 1),
+    height: Math.max(8, line.frame?.height ?? 16),
+    script,
+  };
+}
+
 function mergeMultilingualLines(
   results: Partial<Record<DetectorType, OcrLine[]>>
 ): { text: string; scripts: string[] } {
@@ -41,7 +56,6 @@ function mergeMultilingualLines(
 
   const scanHasKana = jpLines.some((l) => HAS_JP_KANA_RE.test(l.text));
 
-  // Prefer Japanese lines when kana or Japanese-dominant kanji exist
   for (const line of jpLines) {
     if (HAS_JP_KANA_RE.test(line.text) || (scanHasKana && HAS_HAN_RE.test(line.text))) {
       candidates.push({ script: 'japanese', line });
@@ -68,8 +82,6 @@ function mergeMultilingualLines(
     }
   }
 
-  // Keep Latin lines whenever they don't collide heavily with an accepted CJK box
-  // (preserves crisp Vietnamese diacritics & English characters)
   for (const line of latinLines) {
     const overlapsCjk = candidates.some(
       (c) => verticalOverlapRatio(c.line.frame, line.frame) > 0.48
@@ -80,16 +92,11 @@ function mergeMultilingualLines(
     }
   }
 
-  candidates.sort((a, b) => {
-    const dy = a.line.frame.y - b.line.frame.y;
-    if (Math.abs(dy) > Math.min(a.line.frame.height, b.line.frame.height) * 0.45) {
-      return dy;
-    }
-    return a.line.frame.x - b.line.frame.x;
-  });
+  const boxes = candidates.map((c) => lineToSpatialBox(c.line, c.script));
+  const text = reconstructSmartOcrLayout(boxes);
 
   return {
-    text: candidates.map((c) => c.line.text).join('\n'),
+    text,
     scripts: Array.from(usedScripts),
   };
 }
@@ -105,7 +112,7 @@ export async function runImageOcr(
     );
   }
 
-  onProgress?.('Đang nhận diện văn bản...');
+  onProgress?.('Đang nhận diện & phân tích bố cục chữ...');
 
   if (langMode !== 'auto') {
     const res = await MlkitOcr.recognizeText(imageUri, langMode);
@@ -115,8 +122,14 @@ export async function runImageOcr(
       korean: 'Hàn',
       chinese: 'Trung',
     };
+    const boxes = res.blocks
+      .flatMap((b) => b.lines)
+      .map((line) => lineToSpatialBox(line, langMode));
+    const structured =
+      boxes.length > 0 ? reconstructSmartOcrLayout(boxes) : res.text || '';
+
     return {
-      rawText: res.text || '',
+      rawText: structured,
       detectedScripts: [labelMap[langMode]],
     };
   }
@@ -155,7 +168,6 @@ export async function runImageOcr(
     };
   }
 
-  // Fallback to pure Latin raw output if line blocks were empty
   const firstFulfilled = settled.find((s) => s.status === 'fulfilled');
   return {
     rawText:

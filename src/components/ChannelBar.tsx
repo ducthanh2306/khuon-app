@@ -15,7 +15,9 @@ const CHANNELS: ChannelItem[] = [
   { key: 'vault', code: '01', label: 'KHO MÃ' },
   { key: 'qr', code: '02', label: 'QUÉT QR' },
   { key: 'ocr', code: '03', label: 'QUÉT CHỮ' },
-  { key: 'settings', code: '04', label: 'CÀI ĐẶT' },
+  { key: 'time', code: '04', label: 'THỜI GIAN' },
+  { key: 'expense', code: '05', label: 'CHI TIÊU' },
+  { key: 'settings', code: '06', label: 'CÀI ĐẶT' },
 ];
 
 interface ChannelBarProps {
@@ -83,6 +85,8 @@ export const ChannelBar = React.memo(function ChannelBar({
             </Text>
             <Text
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
               style={[
                 styles.label,
                 {
@@ -107,10 +111,12 @@ const styles = StyleSheet.create({
   },
   item: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     paddingTop: 7,
     paddingBottom: 5,
+    paddingHorizontal: 2,
     position: 'relative',
   },
   topRail: {
@@ -122,12 +128,12 @@ const styles = StyleSheet.create({
   },
   code: {
     fontFamily: FONTS.monoBold,
-    fontSize: 10,
-    letterSpacing: 0.8,
+    fontSize: 9.5,
+    letterSpacing: 0.6,
   },
   label: {
-    fontSize: 10.5,
-    letterSpacing: 0.3,
+    fontSize: 9.5,
+    letterSpacing: 0.1,
     marginTop: 2,
   },
 });

@@ -39,10 +39,12 @@ interface SettingsScreenProps {
   onUpdateSettings: (next: AppSettings) => void;
   snippets: SnippetItem[];
   qrHistory: QrHistoryItem[];
+  extraBackupData?: Record<string, unknown>;
   onImportBackup: (
     snippets: SnippetItem[],
     history: QrHistoryItem[],
-    restoredSettings?: Partial<AppSettings>
+    restoredSettings?: Partial<AppSettings>,
+    extraData?: Record<string, unknown>
   ) => void;
   onClearQrHistory: () => void;
   onNotify: (msg: string) => void;
@@ -68,6 +70,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
   onUpdateSettings,
   snippets,
   qrHistory,
+  extraBackupData,
   onImportBackup,
   onClearQrHistory,
   onNotify,
@@ -83,11 +86,12 @@ export const SettingsScreen = React.memo(function SettingsScreen({
     const payload = JSON.stringify(
       {
         app: 'KHUON',
-        version: '1.1.0',
+        version: '1.2.0',
         exportedAt: new Date().toISOString(),
         settings,
         snippets,
         qrHistory,
+        ...(extraBackupData ?? {}),
       },
       null,
       2
@@ -102,7 +106,9 @@ export const SettingsScreen = React.memo(function SettingsScreen({
       const parsed = JSON.parse(backupInput.trim());
       if (
         !parsed ||
-        (!Array.isArray(parsed.snippets) && !Array.isArray(parsed.qrHistory))
+        (!Array.isArray(parsed.snippets) &&
+          !Array.isArray(parsed.qrHistory) &&
+          !Array.isArray(parsed.expenses))
       ) {
         onNotify('JSON sao lưu không đúng định dạng KHUÔN');
         return;
@@ -112,7 +118,8 @@ export const SettingsScreen = React.memo(function SettingsScreen({
         Array.isArray(parsed.qrHistory) ? parsed.qrHistory : qrHistory,
         parsed.settings && typeof parsed.settings === 'object'
           ? parsed.settings
-          : undefined
+          : undefined,
+        parsed
       );
       setBackupInput('');
       hapticSuccess();
@@ -403,6 +410,65 @@ export const SettingsScreen = React.memo(function SettingsScreen({
         </View>
       </View>
 
+      {/* Optional VietQR Bank Account Lookup Credentials */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+        ]}
+      >
+        <Text style={[styles.sectionTag, { color: theme.inkMuted }]}>
+          API TRA CỨU TÊN NGƯỜI NHẬN VIETQR (TÙY CHỌN)
+        </Text>
+        <Text
+          style={[
+            styles.sysDesc,
+            {
+              color: theme.inkSecondary,
+              fontFamily: theme.uiFontRegular,
+              fontSize: scaleFont(12.5, theme),
+            },
+          ]}
+        >
+          Nhập khóa miễn phí từ my.vietqr.io để tự tra cứu tên chủ tài khoản khi gõ STK (vẫn dùng mượt ngoại tuyến; khi mất mạng app tự ẩn lặng lẽ không báo lỗi).
+        </Text>
+        <TextInput
+          value={settings.vietqrClientId}
+          onChangeText={(v) =>
+            onUpdateSettings({ ...settings, vietqrClientId: v })
+          }
+          placeholder="x-client-id (tùy chọn)..."
+          placeholderTextColor={theme.inkMuted}
+          autoCapitalize="none"
+          style={[
+            styles.credInput,
+            {
+              backgroundColor: theme.well,
+              borderColor: theme.border,
+              color: theme.ink,
+            },
+          ]}
+        />
+        <TextInput
+          value={settings.vietqrApiKey}
+          onChangeText={(v) =>
+            onUpdateSettings({ ...settings, vietqrApiKey: v })
+          }
+          placeholder="x-api-key (tùy chọn)..."
+          placeholderTextColor={theme.inkMuted}
+          autoCapitalize="none"
+          secureTextEntry
+          style={[
+            styles.credInput,
+            {
+              backgroundColor: theme.well,
+              borderColor: theme.border,
+              color: theme.ink,
+            },
+          ]}
+        />
+      </View>
+
       {/* Data Backup & Reset */}
       <View
         style={[
@@ -497,7 +563,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
         ]}
       >
         <Text style={[styles.manifestoTitle, { color: theme.ink }]}>
-          KHUÔN // 1.1.0
+          KHUÔN // 1.2.0
         </Text>
         <Text
           style={[
@@ -505,7 +571,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
             { color: theme.inkSecondary, fontFamily: theme.uiFontRegular },
           ]}
         >
-          100% xử lý cục bộ trên thiết bị — Kho Mã kèm ảnh QR, Quét/Tạo VietQR & OCR đa ngôn ngữ (Việt, Anh, Nhật, Hàn, Trung).
+          Bộ công cụ cá nhân tốc độ cao — Kho Mã kèm ảnh phóng to, Quét/Tạo VietQR tải ảnh, OCR cắt vùng thông minh, Pomodoro & Chi tiêu.
         </Text>
       </View>
     </ScrollView>
@@ -631,6 +697,14 @@ const styles = StyleSheet.create({
     minHeight: 70,
     fontFamily: FONTS.monoRegular,
     fontSize: 11.5,
+  },
+  credInput: {
+    borderWidth: 1,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontFamily: FONTS.monoRegular,
+    fontSize: 12,
   },
   manifestoCard: {
     borderWidth: 1,

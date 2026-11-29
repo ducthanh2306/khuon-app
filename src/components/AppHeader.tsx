@@ -9,7 +9,9 @@ const CHANNEL_TITLES: Record<TabKey, string> = {
   vault: '01 // KHO MÃ',
   qr: '02 // QUÉT QR',
   ocr: '03 // QUÉT CHỮ',
-  settings: '04 // CÀI ĐẶT',
+  time: '04 // THỜI GIAN',
+  expense: '05 // CHI TIÊU',
+  settings: '06 // CÀI ĐẶT',
 };
 
 interface AppHeaderProps {

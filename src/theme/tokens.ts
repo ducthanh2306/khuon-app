@@ -240,6 +240,11 @@ export function createDefaultSettings(mode: ThemeMode = 'paper'): AppSettings {
     hapticsEnabled: true,
     autoNormalizeOcr: true,
     defaultOcrLang: 'auto',
+    vietqrClientId: '',
+    vietqrApiKey: '',
+    pomodoroMinutes: 25,
+    shortBreakMinutes: 5,
+    longBreakMinutes: 15,
   };
 }
 

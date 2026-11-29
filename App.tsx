@@ -32,23 +32,40 @@ import {
 } from './src/theme/tokens';
 import {
   AppSettings,
+  ExpenseBudgetConfig,
+  ExpenseEntry,
+  PomodoroStats,
+  PomodoroTask,
   QrHistoryItem,
+  SavedBankAccount,
   SnippetItem,
+  StudySubject,
   TabKey,
   ThemeMode,
+  TimeTaskItem,
 } from './src/types/app';
 import {
   hydrateAppState,
   saveAppSettings,
+  saveBudgetConfig,
+  saveExpenses,
+  savePomodoroStats,
+  savePomodoroTasks,
   saveQrHistory,
+  saveSavedBanks,
   saveSnippets,
+  saveStudySubjects,
+  saveTimeTasks,
 } from './src/services/storage';
+import { createDefaultBudgetConfig, getLocalDateKey } from './src/engines/expenseEngine';
 import { setHapticsEnabled } from './src/services/haptics';
 import { AppHeader } from './src/components/AppHeader';
 import { ChannelBar } from './src/components/ChannelBar';
 import { VaultScreen } from './src/screens/VaultScreen';
 import { QrScreen } from './src/screens/QrScreen';
 import { OcrScreen } from './src/screens/OcrScreen';
+import { TimeScreen } from './src/screens/TimeScreen';
+import { ExpenseScreen } from './src/screens/ExpenseScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
 if (Platform.OS !== 'web') {
@@ -75,6 +92,14 @@ function AppShell() {
   });
 
   const [activeTab, setActiveTab] = useState<TabKey>('vault');
+  const [mountedTabs, setMountedTabs] = useState<Record<TabKey, boolean>>({
+    vault: true,
+    qr: false,
+    ocr: false,
+    time: false,
+    expense: false,
+    settings: false,
+  });
   const [hydrated, setHydrated] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(() =>
     createDefaultSettings(
@@ -83,6 +108,20 @@ function AppShell() {
   );
   const [snippets, setSnippets] = useState<SnippetItem[]>([]);
   const [qrHistory, setQrHistory] = useState<QrHistoryItem[]>([]);
+  const [savedBanks, setSavedBanks] = useState<SavedBankAccount[]>([]);
+  const [pomodoroTasks, setPomodoroTasks] = useState<PomodoroTask[]>([]);
+  const [pomodoroStats, setPomodoroStats] = useState<PomodoroStats>(() => ({
+    todayDate: getLocalDateKey(),
+    todayCount: 0,
+    totalSessions: 0,
+    totalMinutes: 0,
+  }));
+  const [timeTasks, setTimeTasks] = useState<TimeTaskItem[]>([]);
+  const [studySubjects, setStudySubjects] = useState<StudySubject[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseEntry[]>([]);
+  const [budgetConfig, setBudgetConfig] = useState<ExpenseBudgetConfig>(() =>
+    createDefaultBudgetConfig()
+  );
   const [qrInitialGenText, setQrInitialGenText] = useState<string | undefined>(
     undefined
   );
@@ -105,6 +144,13 @@ function AppShell() {
       setHapticsEnabled(data.settings.hapticsEnabled);
       setSnippets(data.snippets);
       setQrHistory(data.qrHistory);
+      setSavedBanks(data.savedBanks);
+      setPomodoroTasks(data.pomodoroTasks);
+      setPomodoroStats(data.pomodoroStats);
+      setTimeTasks(data.timeTasks);
+      setStudySubjects(data.studySubjects);
+      setExpenses(data.expenses);
+      setBudgetConfig(data.budgetConfig);
       setHydrated(true);
     });
     return () => {
@@ -126,6 +172,7 @@ function AppShell() {
   const handleSelectTab = useCallback(
     (tab: TabKey) => {
       if (tab === activeTab) return;
+      setMountedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
       tabOpacity.setValue(0.88);
       setActiveTab(tab);
       Animated.timing(tabOpacity, {
@@ -227,11 +274,47 @@ function AppShell() {
     saveQrHistory([]);
   }, []);
 
+  const handleSaveBanks = useCallback((items: SavedBankAccount[]) => {
+    setSavedBanks(items);
+    saveSavedBanks(items);
+  }, []);
+
+  const handleSavePomodoroTasks = useCallback((items: PomodoroTask[]) => {
+    setPomodoroTasks(items);
+    savePomodoroTasks(items);
+  }, []);
+
+  const handleSavePomodoroStats = useCallback((stats: PomodoroStats) => {
+    setPomodoroStats(stats);
+    savePomodoroStats(stats);
+  }, []);
+
+  const handleSaveTimeTasks = useCallback((items: TimeTaskItem[]) => {
+    setTimeTasks(items);
+    saveTimeTasks(items);
+  }, []);
+
+  const handleSaveSubjects = useCallback((items: StudySubject[]) => {
+    setStudySubjects(items);
+    saveStudySubjects(items);
+  }, []);
+
+  const handleSaveExpenses = useCallback((items: ExpenseEntry[]) => {
+    setExpenses(items);
+    saveExpenses(items);
+  }, []);
+
+  const handleSaveBudgetConfig = useCallback((cfg: ExpenseBudgetConfig) => {
+    setBudgetConfig(cfg);
+    saveBudgetConfig(cfg);
+  }, []);
+
   const handleImportBackup = useCallback(
     (
       restoredSnippets: SnippetItem[],
       restoredHistory: QrHistoryItem[],
-      restoredSettings?: Partial<AppSettings>
+      restoredSettings?: Partial<AppSettings>,
+      extraData?: Record<string, unknown>
     ) => {
       setSnippets(restoredSnippets);
       saveSnippets(restoredSnippets);
@@ -245,8 +328,35 @@ function AppShell() {
           return next;
         });
       }
+      if (extraData) {
+        if (Array.isArray(extraData.savedBanks)) {
+          handleSaveBanks(extraData.savedBanks as SavedBankAccount[]);
+        }
+        if (Array.isArray(extraData.pomodoroTasks)) {
+          handleSavePomodoroTasks(extraData.pomodoroTasks as PomodoroTask[]);
+        }
+        if (Array.isArray(extraData.timeTasks)) {
+          handleSaveTimeTasks(extraData.timeTasks as TimeTaskItem[]);
+        }
+        if (Array.isArray(extraData.studySubjects)) {
+          handleSaveSubjects(extraData.studySubjects as StudySubject[]);
+        }
+        if (Array.isArray(extraData.expenses)) {
+          handleSaveExpenses(extraData.expenses as ExpenseEntry[]);
+        }
+        if (extraData.budgetConfig && typeof extraData.budgetConfig === 'object') {
+          handleSaveBudgetConfig(extraData.budgetConfig as ExpenseBudgetConfig);
+        }
+      }
     },
-    []
+    [
+      handleSaveBanks,
+      handleSavePomodoroTasks,
+      handleSaveTimeTasks,
+      handleSaveSubjects,
+      handleSaveExpenses,
+      handleSaveBudgetConfig,
+    ]
   );
 
   const handleQuickSaveToVault = useCallback(
@@ -346,58 +456,118 @@ function AppShell() {
               />
             </View>
 
-            <View
-              style={[
-                styles.tabPane,
-                activeTab !== 'qr' && styles.hiddenPane,
-              ]}
-            >
-              <QrScreen
-                theme={theme}
-                isActive={activeTab === 'qr'}
-                history={qrHistory}
-                onSaveHistory={handleSaveQrHistory}
-                initialGenText={qrInitialGenText}
-                onConsumeInitialGenText={handleConsumeInitialGenText}
-                onNotify={notify}
-                onSaveToVault={handleQuickSaveToVault}
-              />
-            </View>
+            {mountedTabs.qr ? (
+              <View
+                style={[
+                  styles.tabPane,
+                  activeTab !== 'qr' && styles.hiddenPane,
+                ]}
+              >
+                <QrScreen
+                  theme={theme}
+                  isActive={activeTab === 'qr'}
+                  history={qrHistory}
+                  onSaveHistory={handleSaveQrHistory}
+                  savedBanks={savedBanks}
+                  onSaveBanks={handleSaveBanks}
+                  vietqrClientId={settings.vietqrClientId}
+                  vietqrApiKey={settings.vietqrApiKey}
+                  initialGenText={qrInitialGenText}
+                  onConsumeInitialGenText={handleConsumeInitialGenText}
+                  onNotify={notify}
+                  onSaveToVault={handleQuickSaveToVault}
+                />
+              </View>
+            ) : null}
 
-            <View
-              style={[
-                styles.tabPane,
-                activeTab !== 'ocr' && styles.hiddenPane,
-              ]}
-            >
-              <OcrScreen
-                theme={theme}
-                isActive={activeTab === 'ocr'}
-                defaultLang={settings.defaultOcrLang}
-                autoNormalize={settings.autoNormalizeOcr}
-                onNotify={notify}
-                onSaveToVault={handleQuickSaveToVault}
-                onSendToQr={handleSendToQr}
-              />
-            </View>
+            {mountedTabs.ocr ? (
+              <View
+                style={[
+                  styles.tabPane,
+                  activeTab !== 'ocr' && styles.hiddenPane,
+                ]}
+              >
+                <OcrScreen
+                  theme={theme}
+                  isActive={activeTab === 'ocr'}
+                  defaultLang={settings.defaultOcrLang}
+                  autoNormalize={settings.autoNormalizeOcr}
+                  onNotify={notify}
+                  onSaveToVault={handleQuickSaveToVault}
+                  onSendToQr={handleSendToQr}
+                />
+              </View>
+            ) : null}
 
-            <View
-              style={[
-                styles.tabPane,
-                activeTab !== 'settings' && styles.hiddenPane,
-              ]}
-            >
-              <SettingsScreen
-                theme={theme}
-                settings={settings}
-                onUpdateSettings={handleUpdateSettings}
-                snippets={snippets}
-                qrHistory={qrHistory}
-                onImportBackup={handleImportBackup}
-                onClearQrHistory={handleClearQrHistory}
-                onNotify={notify}
-              />
-            </View>
+            {mountedTabs.time ? (
+              <View
+                style={[
+                  styles.tabPane,
+                  activeTab !== 'time' && styles.hiddenPane,
+                ]}
+              >
+                <TimeScreen
+                  theme={theme}
+                  settings={settings}
+                  onUpdateSettings={handleUpdateSettings}
+                  pomodoroTasks={pomodoroTasks}
+                  onSavePomodoroTasks={handleSavePomodoroTasks}
+                  pomodoroStats={pomodoroStats}
+                  onSavePomodoroStats={handleSavePomodoroStats}
+                  timeTasks={timeTasks}
+                  onSaveTimeTasks={handleSaveTimeTasks}
+                  subjects={studySubjects}
+                  onSaveSubjects={handleSaveSubjects}
+                  onNotify={notify}
+                />
+              </View>
+            ) : null}
+
+            {mountedTabs.expense ? (
+              <View
+                style={[
+                  styles.tabPane,
+                  activeTab !== 'expense' && styles.hiddenPane,
+                ]}
+              >
+                <ExpenseScreen
+                  theme={theme}
+                  expenses={expenses}
+                  onSaveExpenses={handleSaveExpenses}
+                  budgetConfig={budgetConfig}
+                  onSaveBudgetConfig={handleSaveBudgetConfig}
+                  onNotify={notify}
+                />
+              </View>
+            ) : null}
+
+            {mountedTabs.settings ? (
+              <View
+                style={[
+                  styles.tabPane,
+                  activeTab !== 'settings' && styles.hiddenPane,
+                ]}
+              >
+                <SettingsScreen
+                  theme={theme}
+                  settings={settings}
+                  onUpdateSettings={handleUpdateSettings}
+                  snippets={snippets}
+                  qrHistory={qrHistory}
+                  extraBackupData={{
+                    savedBanks,
+                    pomodoroTasks,
+                    timeTasks,
+                    studySubjects,
+                    expenses,
+                    budgetConfig,
+                  }}
+                  onImportBackup={handleImportBackup}
+                  onClearQrHistory={handleClearQrHistory}
+                  onNotify={notify}
+                />
+              </View>
+            ) : null}
 
             {toastMsg ? (
               <Animated.View

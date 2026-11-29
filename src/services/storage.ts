@@ -2,12 +2,23 @@ import { Appearance } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AppSettings,
+  ExpenseBudgetConfig,
+  ExpenseEntry,
   NormalizerOptions,
+  PomodoroStats,
+  PomodoroTask,
   QrHistoryItem,
+  SavedBankAccount,
   SnippetItem,
+  StudySubject,
   ThemeMode,
+  TimeTaskItem,
 } from '../types/app';
 import { DEFAULT_NORMALIZER_OPTIONS } from '../engines/textNormalizer';
+import {
+  createDefaultBudgetConfig,
+  getLocalDateKey,
+} from '../engines/expenseEngine';
 import { createDefaultSettings } from '../theme/tokens';
 
 const KEYS = {
@@ -17,6 +28,13 @@ const KEYS = {
   settings: '@khuon/settings_v1',
   normalizerOptions: '@khuon/norm_opts_v1',
   draftInput: '@khuon/draft_input_v1',
+  savedBanks: '@khuon/saved_banks_v1',
+  pomodoroTasks: '@khuon/pomo_tasks_v1',
+  pomodoroStats: '@khuon/pomo_stats_v1',
+  timeTasks: '@khuon/time_tasks_v1',
+  studySubjects: '@khuon/study_subjects_v1',
+  expenses: '@khuon/expenses_v1',
+  budgetConfig: '@khuon/budget_cfg_v1',
 };
 
 const SEED_SNIPPETS: SnippetItem[] = [
@@ -67,17 +85,48 @@ const SEED_SNIPPETS: SnippetItem[] = [
   },
 ];
 
-export async function loadSnippets(): Promise<SnippetItem[]> {
+const SEED_SUBJECTS: StudySubject[] = [
+  {
+    id: 'subj-seed-1',
+    name: 'Giải tích / Toán cao cấp',
+    code: 'MATH101',
+    examDate: 'Giữa kỳ',
+    studyStrategy:
+      'Làm trước dạng bài mẫu từng chương (vi phân, tích phân, chuỗi), chia Pomodoro 25p giải 5 bài không nhìn lời giải rồi mới dò.',
+    examStrategy:
+      'Đọc lướt toàn đề 3 phút, chốt câu tích phân/giới hạn dễ trước để giữ tâm lý. Luôn kiểm tra lại điều kiện biên và dấu.',
+    keyKnowledge:
+      '• Quy tắc L’Hôpital khi dạng 0/0 hoặc ∞/∞\n• Tích phân từng phần: Nhất log - Nhì đa - Tam lượng - Tứ mũ\n• Chuỗi Taylor cơ bản tại x = 0',
+    confidence: 4,
+    updatedAt: 1764000000000,
+  },
+];
+
+const SEED_TIME_TASKS: TimeTaskItem[] = [
+  {
+    id: 'tt-seed-1',
+    listType: 'todo',
+    title: 'Hoàn thành 2 phiên Pomodoro ôn tập trọng tâm',
+    done: false,
+    priority: 'high',
+    createdAt: 1764000000000,
+  },
+  {
+    id: 'tt-seed-2',
+    listType: 'noto',
+    title: 'Không lướt mạng xã hội trước khi xong việc chính',
+    done: false,
+    priority: 'high',
+    createdAt: 1764000000000,
+  },
+];
+
+function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
   try {
-    const raw = await AsyncStorage.getItem(KEYS.snippets);
-    if (!raw) {
-      await AsyncStorage.setItem(KEYS.snippets, JSON.stringify(SEED_SNIPPETS));
-      return SEED_SNIPPETS;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : SEED_SNIPPETS;
+    return JSON.parse(raw) as T;
   } catch {
-    return SEED_SNIPPETS;
+    return fallback;
   }
 }
 
@@ -85,104 +134,224 @@ export async function saveSnippets(items: SnippetItem[]): Promise<void> {
   await AsyncStorage.setItem(KEYS.snippets, JSON.stringify(items));
 }
 
-export async function loadQrHistory(): Promise<QrHistoryItem[]> {
-  try {
-    const raw = await AsyncStorage.getItem(KEYS.qrHistory);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
 export async function saveQrHistory(items: QrHistoryItem[]): Promise<void> {
   await AsyncStorage.setItem(KEYS.qrHistory, JSON.stringify(items.slice(0, 60)));
 }
 
-export async function loadThemeMode(): Promise<ThemeMode> {
-  const systemFallback: ThemeMode =
-    Appearance.getColorScheme() === 'dark' ? 'charcoal' : 'paper';
-  try {
-    const val = await AsyncStorage.getItem(KEYS.theme);
-    if (val === 'charcoal' || val === 'paper') return val;
-    return systemFallback;
-  } catch {
-    return systemFallback;
-  }
-}
-
-export async function saveThemeMode(mode: ThemeMode): Promise<void> {
-  await AsyncStorage.setItem(KEYS.theme, mode);
-}
-
-export async function loadAppSettings(): Promise<AppSettings> {
-  const fallbackMode: ThemeMode =
-    Appearance.getColorScheme() === 'dark' ? 'charcoal' : 'paper';
-  const defaults = createDefaultSettings(fallbackMode);
-  try {
-    const raw = await AsyncStorage.getItem(KEYS.settings);
-    if (raw) {
-      return { ...defaults, ...JSON.parse(raw) };
-    }
-    // Migrate legacy theme preference if present
-    const legacyTheme = await AsyncStorage.getItem(KEYS.theme);
-    if (legacyTheme === 'charcoal' || legacyTheme === 'paper') {
-      return { ...defaults, themeMode: legacyTheme };
-    }
-    return defaults;
-  } catch {
-    return defaults;
-  }
-}
-
 export async function saveAppSettings(settings: AppSettings): Promise<void> {
-  await AsyncStorage.setItem(KEYS.settings, JSON.stringify(settings));
-  await AsyncStorage.setItem(KEYS.theme, settings.themeMode);
+  await AsyncStorage.multiSet([
+    [KEYS.settings, JSON.stringify(settings)],
+    [KEYS.theme, settings.themeMode],
+  ]);
 }
 
-export async function loadNormalizerOptions(): Promise<NormalizerOptions> {
-  try {
-    const raw = await AsyncStorage.getItem(KEYS.normalizerOptions);
-    if (!raw) return DEFAULT_NORMALIZER_OPTIONS;
-    return { ...DEFAULT_NORMALIZER_OPTIONS, ...JSON.parse(raw) };
-  } catch {
-    return DEFAULT_NORMALIZER_OPTIONS;
-  }
+export async function saveSavedBanks(banks: SavedBankAccount[]): Promise<void> {
+  await AsyncStorage.setItem(KEYS.savedBanks, JSON.stringify(banks.slice(0, 40)));
 }
 
-export async function saveNormalizerOptions(opts: NormalizerOptions): Promise<void> {
-  await AsyncStorage.setItem(KEYS.normalizerOptions, JSON.stringify(opts));
+export async function savePomodoroTasks(tasks: PomodoroTask[]): Promise<void> {
+  await AsyncStorage.setItem(KEYS.pomodoroTasks, JSON.stringify(tasks.slice(0, 60)));
 }
 
-export async function loadDraftInput(): Promise<string> {
-  try {
-    return (await AsyncStorage.getItem(KEYS.draftInput)) ?? '';
-  } catch {
-    return '';
-  }
+export async function savePomodoroStats(stats: PomodoroStats): Promise<void> {
+  await AsyncStorage.setItem(KEYS.pomodoroStats, JSON.stringify(stats));
 }
 
-export async function saveDraftInput(text: string): Promise<void> {
-  await AsyncStorage.setItem(KEYS.draftInput, text);
+export async function saveTimeTasks(tasks: TimeTaskItem[]): Promise<void> {
+  await AsyncStorage.setItem(KEYS.timeTasks, JSON.stringify(tasks.slice(0, 120)));
+}
+
+export async function saveStudySubjects(subjects: StudySubject[]): Promise<void> {
+  await AsyncStorage.setItem(
+    KEYS.studySubjects,
+    JSON.stringify(subjects.slice(0, 60))
+  );
+}
+
+export async function saveExpenses(entries: ExpenseEntry[]): Promise<void> {
+  await AsyncStorage.setItem(KEYS.expenses, JSON.stringify(entries));
+}
+
+export async function saveBudgetConfig(cfg: ExpenseBudgetConfig): Promise<void> {
+  await AsyncStorage.setItem(KEYS.budgetConfig, JSON.stringify(cfg));
 }
 
 export interface HydratedAppState {
   settings: AppSettings;
   snippets: SnippetItem[];
   qrHistory: QrHistoryItem[];
+  savedBanks: SavedBankAccount[];
+  pomodoroTasks: PomodoroTask[];
+  pomodoroStats: PomodoroStats;
+  timeTasks: TimeTaskItem[];
+  studySubjects: StudySubject[];
+  expenses: ExpenseEntry[];
+  budgetConfig: ExpenseBudgetConfig;
   normOptions: NormalizerOptions;
   draftInput: string;
 }
 
 export async function hydrateAppState(): Promise<HydratedAppState> {
-  const [settings, snippets, qrHistory, normOptions, draftInput] =
-    await Promise.all([
-      loadAppSettings(),
-      loadSnippets(),
-      loadQrHistory(),
-      loadNormalizerOptions(),
-      loadDraftInput(),
-    ]);
-  return { settings, snippets, qrHistory, normOptions, draftInput };
+  const fallbackMode: ThemeMode =
+    Appearance.getColorScheme() === 'dark' ? 'charcoal' : 'paper';
+  const defaultSettings = createDefaultSettings(fallbackMode);
+  const todayKey = getLocalDateKey();
+  const defaultPomoStats: PomodoroStats = {
+    todayDate: todayKey,
+    todayCount: 0,
+    totalSessions: 0,
+    totalMinutes: 0,
+  };
+  const defaultBudget = createDefaultBudgetConfig();
+
+  try {
+    const keyList = [
+      KEYS.settings,
+      KEYS.theme,
+      KEYS.snippets,
+      KEYS.qrHistory,
+      KEYS.savedBanks,
+      KEYS.pomodoroTasks,
+      KEYS.pomodoroStats,
+      KEYS.timeTasks,
+      KEYS.studySubjects,
+      KEYS.expenses,
+      KEYS.budgetConfig,
+      KEYS.normalizerOptions,
+      KEYS.draftInput,
+    ];
+    const pairs = await AsyncStorage.multiGet(keyList);
+    const map = new Map<string, string | null>(pairs);
+
+    // Settings (with legacy theme migration)
+    const rawSettings = map.get(KEYS.settings);
+    let settings = defaultSettings;
+    if (rawSettings) {
+      settings = { ...defaultSettings, ...safeParseJson(rawSettings, {}) };
+    } else {
+      const legacyTheme = map.get(KEYS.theme);
+      if (legacyTheme === 'charcoal' || legacyTheme === 'paper') {
+        settings = { ...defaultSettings, themeMode: legacyTheme };
+      }
+    }
+
+    // Snippets (seed only when key doesn't exist yet)
+    const rawSnippets = map.get(KEYS.snippets);
+    let snippets = SEED_SNIPPETS;
+    if (rawSnippets === null || rawSnippets === undefined) {
+      await AsyncStorage.setItem(KEYS.snippets, JSON.stringify(SEED_SNIPPETS));
+    } else {
+      const parsed = safeParseJson<unknown>(rawSnippets, SEED_SNIPPETS);
+      snippets = Array.isArray(parsed) ? (parsed as SnippetItem[]) : SEED_SNIPPETS;
+    }
+
+    const parsedHistory = safeParseJson<unknown>(map.get(KEYS.qrHistory), []);
+    const qrHistory = Array.isArray(parsedHistory)
+      ? (parsedHistory as QrHistoryItem[])
+      : [];
+
+    const parsedBanks = safeParseJson<unknown>(map.get(KEYS.savedBanks), []);
+    const savedBanks = Array.isArray(parsedBanks)
+      ? (parsedBanks as SavedBankAccount[])
+      : [];
+
+    const parsedPomoTasks = safeParseJson<unknown>(map.get(KEYS.pomodoroTasks), []);
+    const pomodoroTasks = Array.isArray(parsedPomoTasks)
+      ? (parsedPomoTasks as PomodoroTask[])
+      : [];
+
+    const rawStats = safeParseJson<Partial<PomodoroStats>>(
+      map.get(KEYS.pomodoroStats),
+      {}
+    );
+    const pomodoroStats: PomodoroStats = {
+      todayDate: todayKey,
+      todayCount: rawStats.todayDate === todayKey ? Number(rawStats.todayCount || 0) : 0,
+      totalSessions: Number(rawStats.totalSessions || 0),
+      totalMinutes: Number(rawStats.totalMinutes || 0),
+    };
+
+    const rawTimeTasks = map.get(KEYS.timeTasks);
+    let timeTasks = SEED_TIME_TASKS;
+    if (rawTimeTasks === null || rawTimeTasks === undefined) {
+      await AsyncStorage.setItem(KEYS.timeTasks, JSON.stringify(SEED_TIME_TASKS));
+    } else {
+      const parsed = safeParseJson<unknown>(rawTimeTasks, SEED_TIME_TASKS);
+      timeTasks = Array.isArray(parsed) ? (parsed as TimeTaskItem[]) : SEED_TIME_TASKS;
+    }
+
+    const rawSubjects = map.get(KEYS.studySubjects);
+    let studySubjects = SEED_SUBJECTS;
+    if (rawSubjects === null || rawSubjects === undefined) {
+      await AsyncStorage.setItem(
+        KEYS.studySubjects,
+        JSON.stringify(SEED_SUBJECTS)
+      );
+    } else {
+      const parsed = safeParseJson<unknown>(rawSubjects, SEED_SUBJECTS);
+      studySubjects = Array.isArray(parsed)
+        ? (parsed as StudySubject[])
+        : SEED_SUBJECTS;
+    }
+
+    const parsedExpenses = safeParseJson<unknown>(map.get(KEYS.expenses), []);
+    const expenses = Array.isArray(parsedExpenses)
+      ? (parsedExpenses as ExpenseEntry[])
+      : [];
+
+    const rawBudget = safeParseJson<Partial<ExpenseBudgetConfig>>(
+      map.get(KEYS.budgetConfig),
+      {}
+    );
+    const budgetConfig: ExpenseBudgetConfig = {
+      monthlyBudget:
+        typeof rawBudget.monthlyBudget === 'number'
+          ? rawBudget.monthlyBudget
+          : defaultBudget.monthlyBudget,
+      dailySafeLimitOverride:
+        typeof rawBudget.dailySafeLimitOverride === 'number'
+          ? rawBudget.dailySafeLimitOverride
+          : 0,
+      categoryLimits: rawBudget.categoryLimits ?? {},
+    };
+
+    const normOptions = {
+      ...DEFAULT_NORMALIZER_OPTIONS,
+      ...safeParseJson<Partial<NormalizerOptions>>(
+        map.get(KEYS.normalizerOptions),
+        {}
+      ),
+    };
+    const draftInput = map.get(KEYS.draftInput) ?? '';
+
+    return {
+      settings,
+      snippets,
+      qrHistory,
+      savedBanks,
+      pomodoroTasks,
+      pomodoroStats,
+      timeTasks,
+      studySubjects,
+      expenses,
+      budgetConfig,
+      normOptions,
+      draftInput,
+    };
+  } catch {
+    return {
+      settings: defaultSettings,
+      snippets: SEED_SNIPPETS,
+      qrHistory: [],
+      savedBanks: [],
+      pomodoroTasks: [],
+      pomodoroStats: defaultPomoStats,
+      timeTasks: SEED_TIME_TASKS,
+      studySubjects: SEED_SUBJECTS,
+      expenses: [],
+      budgetConfig: defaultBudget,
+      normOptions: DEFAULT_NORMALIZER_OPTIONS,
+      draftInput: '',
+    };
+  }
 }

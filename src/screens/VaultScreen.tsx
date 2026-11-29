@@ -38,6 +38,7 @@ import {
 } from '../engines/textTools';
 import { TactileButton } from '../components/TactileButton';
 import { HardwareToggle } from '../components/HardwareToggle';
+import { ZoomableImageViewer } from '../components/ZoomableImageViewer';
 import { hapticSuccess, hapticTap } from '../services/haptics';
 import { deleteVaultImage, persistVaultImage } from '../services/imageVault';
 
@@ -746,106 +747,25 @@ export const VaultScreen = React.memo(function VaultScreen({
         )}
       />
 
-      {/* Full Image Lightbox Modal (great for Shipper / Bank QR scanning) */}
-      <Modal
+      {/* Full-Screen Zoomable Image Lightbox (great for Shipper / Bank QR / Detailed Docs) */}
+      <ZoomableImageViewer
         visible={!!viewerItem}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setViewerItem(null)}
-      >
-        <View style={styles.viewerOverlay}>
-          <View
-            style={[
-              styles.viewerCard,
-              { backgroundColor: theme.surface, borderColor: theme.border },
-            ]}
-          >
-            <View
-              style={[styles.modalHeader, { borderBottomColor: theme.border }]}
-            >
-              <View style={{ flex: 1, paddingRight: 10 }}>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.viewerTitle,
-                    {
-                      color: theme.ink,
-                      fontFamily: theme.uiFontBold,
-                      fontSize: scaleFont(14, theme),
-                    },
-                  ]}
-                >
-                  {viewerItem?.title}
-                </Text>
-              </View>
-              <Pressable onPress={() => setViewerItem(null)} hitSlop={10}>
-                <X size={20} color={theme.ink} />
-              </Pressable>
-            </View>
-
-            <View style={styles.viewerImageFrame}>
-              {viewerItem?.imageUri ? (
-                <Image
-                  source={{ uri: viewerItem.imageUri }}
-                  style={styles.viewerImage}
-                  resizeMode="contain"
-                />
-              ) : null}
-            </View>
-
-            {viewerItem?.content.trim() ? (
-              <View
-                style={[
-                  styles.viewerTextBox,
-                  { backgroundColor: theme.well, borderTopColor: theme.border },
-                ]}
-              >
-                <Text
-                  selectable
-                  style={[
-                    styles.viewerText,
-                    {
-                      color: theme.ink,
-                      fontFamily: theme.uiFontRegular,
-                      fontSize: scaleFont(13, theme),
-                    },
-                  ]}
-                >
-                  {viewerItem.content}
-                </Text>
-              </View>
-            ) : null}
-
-            <View
-              style={[styles.modalFooter, { borderTopColor: theme.border }]}
-            >
-              {viewerItem?.content.trim() ? (
-                <TactileButton
-                  label="COPY NỘI DUNG"
-                  theme={theme}
-                  variant="primary"
-                  mono
-                  icon={<Copy size={13} color={theme.accentInk} />}
-                  onPress={async () => {
-                    if (!viewerItem) return;
-                    const vars = extractTemplateVariables(viewerItem.content);
-                    setViewerItem(null);
-                    await handleCopyText(viewerItem, vars);
-                  }}
-                  style={{ flex: 1 }}
-                />
-              ) : null}
-              <TactileButton
-                label="ĐÓNG"
-                theme={theme}
-                mono
-                onPress={() => setViewerItem(null)}
-                style={!viewerItem?.content.trim() ? { flex: 1 } : undefined}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
+        uri={viewerItem?.imageUri}
+        title={viewerItem?.title}
+        content={viewerItem?.content}
+        theme={theme}
+        onClose={() => setViewerItem(null)}
+        onCopyContent={
+          viewerItem?.content.trim()
+            ? async () => {
+                if (!viewerItem) return;
+                const vars = extractTemplateVariables(viewerItem.content);
+                setViewerItem(null);
+                await handleCopyText(viewerItem, vars);
+              }
+            : undefined
+        }
+      />
 
       {/* Create / Edit Snippet Modal */}
       <Modal

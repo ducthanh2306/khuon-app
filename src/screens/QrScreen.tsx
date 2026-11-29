@@ -28,18 +28,25 @@ import {
   CheckCircle2,
   ChevronDown,
   Copy,
+  Download,
   ExternalLink,
   Flashlight,
   Image as ImageIcon,
   RefreshCw,
   RotateCcw,
   Search,
+  Share2,
+  Star,
   Trash2,
   Wifi,
   X,
 } from 'lucide-react-native';
 import { FONTS, RADII, ThemePalette, scaleFont } from '../theme/tokens';
-import { ParsedQrPayload, QrHistoryItem } from '../types/app';
+import {
+  ParsedQrPayload,
+  QrHistoryItem,
+  SavedBankAccount,
+} from '../types/app';
 import {
   VIETNAM_BANK_BINS,
   buildVietQrString,
@@ -50,8 +57,21 @@ import {
 import { removeVietnameseTones } from '../engines/textTools';
 import { decodeQrFromImageUri } from '../services/qrImageDecoder';
 import { persistBase64VaultImage } from '../services/imageVault';
+import {
+  cacheAccountHolderName,
+  lookupBankAccountName,
+} from '../services/bankLookup';
+import {
+  renderQrSvgToPngBase64,
+  saveQrPngToDevice,
+  shareQrPng,
+} from '../services/qrImageSaver';
 import { TactileButton } from '../components/TactileButton';
 import { SvgQrCode } from '../components/SvgQrCode';
+import {
+  VietQrCardMeta,
+  VietQrFramedCard,
+} from '../components/VietQrFramedCard';
 import { hapticSuccess, hapticTap } from '../services/haptics';
 
 type QrSubMode = 'scan' | 'generate' | 'history';
@@ -87,6 +107,10 @@ interface QrScreenProps {
   isActive?: boolean;
   history: QrHistoryItem[];
   onSaveHistory: (items: QrHistoryItem[]) => void;
+  savedBanks: SavedBankAccount[];
+  onSaveBanks: (items: SavedBankAccount[]) => void;
+  vietqrClientId?: string;
+  vietqrApiKey?: string;
   initialGenText?: string;
   onConsumeInitialGenText?: () => void;
   onNotify: (msg: string) => void;
@@ -102,6 +126,10 @@ export const QrScreen = React.memo(function QrScreen({
   isActive = true,
   history,
   onSaveHistory,
+  savedBanks,
+  onSaveBanks,
+  vietqrClientId,
+  vietqrApiKey,
   initialGenText,
   onConsumeInitialGenText,
   onNotify,
@@ -133,9 +161,12 @@ export const QrScreen = React.memo(function QrScreen({
   const [bankPickerOpen, setBankPickerOpen] = useState(false);
   const [bankSearch, setBankSearch] = useState('');
   const [vietAccount, setVietAccount] = useState('');
+  const [vietAccountName, setVietAccountName] = useState('');
   const [vietAmount, setVietAmount] = useState('');
   const [vietPurpose, setVietPurpose] = useState('');
   const [savingQrToVault, setSavingQrToVault] = useState(false);
+  const [exportingQrImg, setExportingQrImg] = useState(false);
+  const nameEditedManuallyRef = useRef(false);
 
   const qrSvgRef = useRef<Svg | null>(null);
   const lastScanRef = useRef<{ data: string; at: number }>({ data: '', at: 0 });
@@ -255,6 +286,160 @@ export const QrScreen = React.memo(function QrScreen({
     name: `BIN ${selectedBankBin}`,
   };
 
+  const vietQrMeta = useMemo<VietQrCardMeta>(
+    () => ({
+      bankShort: selectedBankInfo.short,
+      bankName: selectedBankInfo.name,
+      accountNumber: vietAccount.trim(),
+      accountName: vietAccountName.trim().toUpperCase(),
+      amount: vietAmount,
+      purpose: vietPurpose,
+    }),
+    [selectedBankInfo, vietAccount, vietAccountName, vietAmount, vietPurpose]
+  );
+
+  // Silent account-name lookup when user enters STK (zero offline/error banners)
+  useEffect(() => {
+    if (genType !== 'vietqr') return;
+    const cleanAcc = vietAccount.trim().replace(/\s+/g, '');
+    if (cleanAcc.length < 5) {
+      if (!nameEditedManuallyRef.current) {
+        setVietAccountName('');
+      }
+      return;
+    }
+
+    // 1. Check locally saved accounts first (works 100% offline & instantaneously)
+    const matchedSaved = savedBanks.find(
+      (b) =>
+        b.bankBin === selectedBankBin &&
+        b.accountNumber.toUpperCase() === cleanAcc.toUpperCase()
+    );
+    if (matchedSaved?.accountName && !nameEditedManuallyRef.current) {
+      setVietAccountName(matchedSaved.accountName);
+    }
+
+    // 2. Silently query VietQR lookup API after short debounce
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const resolved = await lookupBankAccountName({
+        bin: selectedBankBin,
+        accountNumber: cleanAcc,
+        clientId: vietqrClientId,
+        apiKey: vietqrApiKey,
+        signal: controller.signal,
+      });
+      if (resolved && !controller.signal.aborted) {
+        nameEditedManuallyRef.current = false;
+        setVietAccountName(resolved);
+      }
+    }, 650);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    genType,
+    selectedBankBin,
+    vietAccount,
+    savedBanks,
+    vietqrClientId,
+    vietqrApiKey,
+  ]);
+
+  const sortedSavedBanks = useMemo(() => {
+    return [...savedBanks].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return b.useCount - a.useCount || b.updatedAt - a.updatedAt;
+    });
+  }, [savedBanks]);
+
+  const isCurrentAccountSaved = useMemo(() => {
+    const clean = vietAccount.trim().toUpperCase();
+    if (!clean) return false;
+    return savedBanks.some(
+      (b) =>
+        b.bankBin === selectedBankBin &&
+        b.accountNumber.toUpperCase() === clean
+    );
+  }, [savedBanks, selectedBankBin, vietAccount]);
+
+  const handleSaveCurrentBankAccount = () => {
+    const cleanAcc = vietAccount.trim();
+    if (!cleanAcc) {
+      onNotify('Hãy nhập số tài khoản trước khi lưu');
+      return;
+    }
+    const cleanName = vietAccountName.trim().toUpperCase();
+    if (cleanName) {
+      cacheAccountHolderName(selectedBankBin, cleanAcc, cleanName);
+    }
+    const now = Date.now();
+    const existingIdx = savedBanks.findIndex(
+      (b) =>
+        b.bankBin === selectedBankBin &&
+        b.accountNumber.toUpperCase() === cleanAcc.toUpperCase()
+    );
+
+    let next: SavedBankAccount[];
+    if (existingIdx >= 0) {
+      next = savedBanks.map((b, idx) =>
+        idx === existingIdx
+          ? {
+              ...b,
+              accountName: cleanName || b.accountName,
+              updatedAt: now,
+            }
+          : b
+      );
+    } else {
+      const created: SavedBankAccount = {
+        id: `bank-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        bankBin: selectedBankBin,
+        accountNumber: cleanAcc,
+        accountName: cleanName || undefined,
+        pinned: false,
+        useCount: 1,
+        updatedAt: now,
+      };
+      next = [created, ...savedBanks];
+    }
+
+    onSaveBanks(next);
+    hapticSuccess();
+    onNotify(`Đã lưu STK ${selectedBankInfo.short} · ${cleanAcc}`);
+  };
+
+  const handleSelectSavedBank = (entry: SavedBankAccount) => {
+    hapticTap('light');
+    nameEditedManuallyRef.current = false;
+    setSelectedBankBin(entry.bankBin);
+    setVietAccount(entry.accountNumber);
+    setVietAccountName(entry.accountName ?? '');
+    const now = Date.now();
+    onSaveBanks(
+      savedBanks.map((b) =>
+        b.id === entry.id
+          ? { ...b, useCount: (b.useCount || 0) + 1, updatedAt: now }
+          : b
+      )
+    );
+  };
+
+  const handleTogglePinSavedBank = (id: string) => {
+    hapticTap('light');
+    onSaveBanks(
+      savedBanks.map((b) => (b.id === id ? { ...b, pinned: !b.pinned } : b))
+    );
+  };
+
+  const handleDeleteSavedBank = (id: string) => {
+    hapticTap('medium');
+    onSaveBanks(savedBanks.filter((b) => b.id !== id));
+    onNotify('Đã xóa STK đã lưu');
+  };
+
   const filteredBanks = useMemo(() => {
     const q = removeVietnameseTones(bankSearch.trim()).toLowerCase();
     if (!q) return BANK_LIST;
@@ -286,40 +471,70 @@ export const QrScreen = React.memo(function QrScreen({
     vietPurpose,
   ]);
 
+  const exportCurrentQrPng = async () => {
+    return renderQrSvgToPngBase64(
+      qrSvgRef,
+      genPayload,
+      genType === 'vietqr' ? vietQrMeta : undefined
+    );
+  };
+
+  const handleDownloadQrImage = async () => {
+    if (!genPayload.trim() || exportingQrImg) return;
+    setExportingQrImg(true);
+    try {
+      const b64 = await exportCurrentQrPng();
+      if (!b64) {
+        onNotify('Không xuất được ảnh QR lúc này');
+        return;
+      }
+      const slug =
+        genType === 'vietqr'
+          ? `vietqr-${selectedBankInfo.short}-${vietAccount.trim()}`
+          : `khuon-qr-${Date.now()}`;
+      const status = await saveQrPngToDevice(b64, slug);
+      if (status === 'saved') {
+        hapticSuccess();
+        onNotify('Đã tải ảnh mã QR về máy');
+      } else if (status === 'shared') {
+        hapticSuccess();
+      } else {
+        onNotify('Không thể lưu ảnh trên thiết bị này');
+      }
+    } finally {
+      setExportingQrImg(false);
+    }
+  };
+
+  const handleShareQrImage = async () => {
+    if (!genPayload.trim() || exportingQrImg) return;
+    setExportingQrImg(true);
+    try {
+      const b64 = await exportCurrentQrPng();
+      if (!b64) {
+        onNotify('Không xuất được ảnh QR để chia sẻ');
+        return;
+      }
+      const slug =
+        genType === 'vietqr'
+          ? `vietqr-${selectedBankInfo.short}-${vietAccount.trim()}`
+          : `khuon-qr-${Date.now()}`;
+      const ok = await shareQrPng(b64, slug);
+      if (ok) hapticSuccess();
+      else onNotify('Thiết bị chưa hỗ trợ chia sẻ ảnh trực tiếp');
+    } finally {
+      setExportingQrImg(false);
+    }
+  };
+
   const handleSaveGeneratedToVault = async () => {
     if (!genPayload.trim()) return;
     setSavingQrToVault(true);
     try {
       let storedImgUri: string | undefined;
-      const svgNode = qrSvgRef.current as {
-        toDataURL?: (cb: (b64: string) => void) => void;
-      } | null;
-
-      if (svgNode && typeof svgNode.toDataURL === 'function') {
-        const base64 = await new Promise<string | null>((resolve) => {
-          let done = false;
-          const t = setTimeout(() => {
-            if (!done) {
-              done = true;
-              resolve(null);
-            }
-          }, 1200);
-          try {
-            svgNode.toDataURL?.((data) => {
-              if (!done) {
-                done = true;
-                clearTimeout(t);
-                resolve(data || null);
-              }
-            });
-          } catch {
-            clearTimeout(t);
-            resolve(null);
-          }
-        });
-        if (base64) {
-          storedImgUri = await persistBase64VaultImage(base64);
-        }
+      const base64 = await exportCurrentQrPng();
+      if (base64) {
+        storedImgUri = await persistBase64VaultImage(base64);
       }
 
       let title = 'Mã QR';
@@ -328,8 +543,10 @@ export const QrScreen = React.memo(function QrScreen({
         const amt = vietAmount.replace(/[^\d]/g, '');
         title = `VietQR ${selectedBankInfo.short} · ${vietAccount.trim()}`;
         body = `${selectedBankInfo.name} · STK: ${vietAccount.trim()}${
-          amt ? ` · ${Number(amt).toLocaleString('vi-VN')}đ` : ''
-        }${vietPurpose.trim() ? ` · ${vietPurpose.trim()}` : ''}`;
+          vietAccountName.trim() ? ` · ${vietAccountName.trim().toUpperCase()}` : ''
+        }${amt ? ` · ${Number(amt).toLocaleString('vi-VN')}đ` : ''}${
+          vietPurpose.trim() ? ` · ${vietPurpose.trim()}` : ''
+        }`;
       } else if (genType === 'wifi') {
         title = `QR Wi-Fi: ${wifiSsid.trim()}`;
         body = wifiPass || '(Không mật khẩu)';
@@ -1084,6 +1301,87 @@ export const QrScreen = React.memo(function QrScreen({
                     { backgroundColor: theme.surface, borderColor: theme.border, gap: 10 },
                   ]}
                 >
+                  {/* Saved Frequent Bank Accounts */}
+                  {sortedSavedBanks.length > 0 ? (
+                    <View>
+                      <Text style={[styles.inputCaption, { color: theme.inkMuted }]}>
+                        STK HAY DÙNG (CHẠM ĐIỀN NHANH)
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.savedBankRail}
+                      >
+                        {sortedSavedBanks.map((entry) => {
+                          const bankMeta = VIETNAM_BANK_BINS[entry.bankBin];
+                          const isCurrent =
+                            entry.bankBin === selectedBankBin &&
+                            entry.accountNumber.toUpperCase() ===
+                              vietAccount.trim().toUpperCase();
+                          return (
+                            <View
+                              key={entry.id}
+                              style={[
+                                styles.savedBankChip,
+                                {
+                                  borderColor: isCurrent ? theme.accent : theme.border,
+                                  backgroundColor: isCurrent
+                                    ? theme.accentSoft
+                                    : theme.well,
+                                },
+                              ]}
+                            >
+                              <Pressable
+                                onPress={() => handleSelectSavedBank(entry)}
+                                style={styles.savedBankBody}
+                              >
+                                <Text
+                                  style={[
+                                    styles.savedBankTitle,
+                                    {
+                                      color: isCurrent ? theme.accent : theme.ink,
+                                    },
+                                  ]}
+                                >
+                                  {bankMeta?.short ?? entry.bankBin} · {entry.accountNumber}
+                                </Text>
+                                {entry.accountName ? (
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[
+                                      styles.savedBankSub,
+                                      { color: theme.inkMuted },
+                                    ]}
+                                  >
+                                    {entry.accountName}
+                                  </Text>
+                                ) : null}
+                              </Pressable>
+                              <Pressable
+                                onPress={() => handleTogglePinSavedBank(entry.id)}
+                                hitSlop={6}
+                                style={styles.savedBankIconBtn}
+                              >
+                                <Star
+                                  size={12}
+                                  color={entry.pinned ? theme.accent : theme.inkMuted}
+                                  fill={entry.pinned ? theme.accent : 'transparent'}
+                                />
+                              </Pressable>
+                              <Pressable
+                                onPress={() => handleDeleteSavedBank(entry.id)}
+                                hitSlop={6}
+                                style={styles.savedBankIconBtn}
+                              >
+                                <X size={12} color={theme.inkMuted} />
+                              </Pressable>
+                            </View>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+                  ) : null}
+
                   <View>
                     <Text style={[styles.inputCaption, { color: theme.inkMuted }]}>
                       NGÂN HÀNG
@@ -1125,6 +1423,7 @@ export const QrScreen = React.memo(function QrScreen({
                           key={bin}
                           onPress={() => {
                             hapticTap('light');
+                            nameEditedManuallyRef.current = false;
                             setSelectedBankBin(bin);
                           }}
                           style={[
@@ -1149,12 +1448,32 @@ export const QrScreen = React.memo(function QrScreen({
                   </ScrollView>
 
                   <View>
-                    <Text style={[styles.inputCaption, { color: theme.inkMuted }]}>
-                      SỐ TÀI KHOẢN (STK) *
-                    </Text>
+                    <View style={styles.rowBetween}>
+                      <Text style={[styles.inputCaption, { color: theme.inkMuted }]}>
+                        SỐ TÀI KHOẢN (STK) *
+                      </Text>
+                      {vietAccount.trim().length >= 4 ? (
+                        <Pressable
+                          onPress={handleSaveCurrentBankAccount}
+                          hitSlop={6}
+                        >
+                          <Text
+                            style={[
+                              styles.saveAccountLink,
+                              { color: isCurrentAccountSaved ? theme.success : theme.accent },
+                            ]}
+                          >
+                            {isCurrentAccountSaved ? '✓ CẬP NHẬT STK LƯU' : '+ LƯU STK HAY DÙNG'}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
                     <TextInput
                       value={vietAccount}
-                      onChangeText={setVietAccount}
+                      onChangeText={(txt) => {
+                        nameEditedManuallyRef.current = false;
+                        setVietAccount(txt);
+                      }}
                       placeholder="Nhập số tài khoản nhận tiền..."
                       placeholderTextColor={theme.inkMuted}
                       keyboardType="default"
@@ -1166,6 +1485,31 @@ export const QrScreen = React.memo(function QrScreen({
                           borderColor: theme.border,
                           color: theme.ink,
                           fontFamily: FONTS.monoMedium,
+                        },
+                      ]}
+                    />
+                  </View>
+
+                  <View>
+                    <Text style={[styles.inputCaption, { color: theme.inkMuted }]}>
+                      TÊN NGƯỜI NHẬN (TỰ TRA CỨU / TÙY NHẬP)
+                    </Text>
+                    <TextInput
+                      value={vietAccountName}
+                      onChangeText={(txt) => {
+                        nameEditedManuallyRef.current = true;
+                        setVietAccountName(txt.toUpperCase());
+                      }}
+                      placeholder="Tự điền khi tra được API hoặc nhập tay..."
+                      placeholderTextColor={theme.inkMuted}
+                      autoCapitalize="characters"
+                      style={[
+                        styles.wifiInput,
+                        {
+                          backgroundColor: theme.well,
+                          borderColor: theme.border,
+                          color: theme.ink,
+                          fontFamily: FONTS.sansSemiBold,
                         },
                       ]}
                     />
@@ -1328,32 +1672,68 @@ export const QrScreen = React.memo(function QrScreen({
               ) : null}
 
               <View style={styles.qrPreviewArea}>
-                <SvgQrCode
-                  value={genPayload}
-                  size={216}
-                  theme={theme}
-                  svgRef={qrSvgRef}
-                />
+                {genType === 'vietqr' ? (
+                  <VietQrFramedCard
+                    value={genPayload}
+                    meta={vietQrMeta}
+                    width={300}
+                    theme={theme}
+                    svgRef={qrSvgRef}
+                  />
+                ) : (
+                  <SvgQrCode
+                    value={genPayload}
+                    size={216}
+                    theme={theme}
+                    svgRef={qrSvgRef}
+                  />
+                )}
                 {genPayload.trim() ? (
-                  <View style={styles.rowBtns}>
-                    <TactileButton
-                      label={savingQrToVault ? 'ĐANG LƯU...' : '+ LƯU KHO MÃ'}
-                      theme={theme}
-                      variant="primary"
-                      mono
-                      size="sm"
-                      disabled={savingQrToVault}
-                      icon={<BookmarkPlus size={13} color={theme.accentInk} />}
-                      onPress={handleSaveGeneratedToVault}
-                    />
-                    <TactileButton
-                      label="COPY CHUỖI QR"
-                      theme={theme}
-                      mono
-                      size="sm"
-                      icon={<Copy size={13} color={theme.ink} />}
-                      onPress={() => copyField(genPayload, 'chuỗi QR')}
-                    />
+                  <View style={styles.qrActionCol}>
+                    <View style={styles.rowBtns}>
+                      <TactileButton
+                        label={exportingQrImg ? 'ĐANG TẢI...' : 'TẢI XUỐNG'}
+                        theme={theme}
+                        variant="primary"
+                        mono
+                        size="sm"
+                        disabled={exportingQrImg}
+                        icon={<Download size={13} color={theme.accentInk} />}
+                        onPress={handleDownloadQrImage}
+                        style={{ flex: 1 }}
+                      />
+                      <TactileButton
+                        label="CHIA SẺ"
+                        theme={theme}
+                        mono
+                        size="sm"
+                        disabled={exportingQrImg}
+                        icon={<Share2 size={13} color={theme.ink} />}
+                        onPress={handleShareQrImage}
+                        style={{ flex: 1 }}
+                      />
+                    </View>
+                    <View style={styles.rowBtns}>
+                      <TactileButton
+                        label={savingQrToVault ? 'ĐANG LƯU...' : '+ LƯU KHO MÃ'}
+                        theme={theme}
+                        mono
+                        size="sm"
+                        disabled={savingQrToVault}
+                        icon={<BookmarkPlus size={13} color={theme.ink} />}
+                        onPress={handleSaveGeneratedToVault}
+                        style={{ flex: 1 }}
+                      />
+                      <TactileButton
+                        label="COPY CHUỖI QR"
+                        theme={theme}
+                        mono
+                        size="sm"
+                        icon={<Copy size={13} color={theme.ink} />}
+                        onPress={() => copyField(genPayload, 'chuỗi QR')}
+                        style={{ flex: 1 }}
+                      />
+                    </View>
                   </View>
                 ) : null}
               </View>
@@ -1792,6 +2172,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingVertical: 10,
+  },
+  qrActionCol: {
+    width: '100%',
+    gap: 8,
+  },
+  saveAccountLink: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.5,
+    marginBottom: 5,
+  },
+  savedBankRail: {
+    gap: 8,
+    paddingBottom: 2,
+  },
+  savedBankChip: {
+    borderWidth: 1,
+    borderRadius: RADII.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 9,
+    paddingRight: 4,
+    paddingVertical: 6,
+    gap: 6,
+    maxWidth: 230,
+  },
+  savedBankBody: {
+    gap: 1,
+    flexShrink: 1,
+  },
+  savedBankTitle: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+  },
+  savedBankSub: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 10,
+  },
+  savedBankIconBtn: {
+    padding: 4,
   },
   emptyHistory: {
     borderWidth: 1,
