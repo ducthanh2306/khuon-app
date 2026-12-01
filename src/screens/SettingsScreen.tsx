@@ -86,7 +86,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
     const payload = JSON.stringify(
       {
         app: 'KHUON',
-        version: '2.0.0',
+        version: '2.0.1',
         exportedAt: new Date().toISOString(),
         settings,
         snippets,
@@ -563,7 +563,7 @@ export const SettingsScreen = React.memo(function SettingsScreen({
         ]}
       >
         <Text style={[styles.manifestoTitle, { color: theme.ink }]}>
-          KHUÔN // 2.0.0
+          KHUÔN // 2.0.1
         </Text>
         <Text
           style={[

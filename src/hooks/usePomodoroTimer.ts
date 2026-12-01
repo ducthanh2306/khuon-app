@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppSettings,
   PomodoroMode,
+  PomodoroSessionRecord,
   PomodoroStats,
   PomodoroTask,
 } from '../types/app';
 import { getLocalDateKey } from '../engines/expenseEngine';
+import { computeRemainingSecondsAfterPause } from '../engines/pomodoroEngine';
 import { hapticSuccess, hapticTap } from '../services/haptics';
 
 export const POMODORO_MODE_META: Record<
@@ -45,6 +47,8 @@ interface UsePomodoroTimerParams {
   onSavePomodoroTasks: (tasks: PomodoroTask[]) => void;
   pomodoroStats: PomodoroStats;
   onSavePomodoroStats: (stats: PomodoroStats) => void;
+  pomodoroHistory: PomodoroSessionRecord[];
+  onSavePomodoroHistory: (records: PomodoroSessionRecord[]) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -72,6 +76,8 @@ export function usePomodoroTimer({
   onSavePomodoroTasks,
   pomodoroStats,
   onSavePomodoroStats,
+  pomodoroHistory,
+  onSavePomodoroHistory,
   onNotify,
 }: UsePomodoroTimerParams): PomodoroController {
   const focusSec = Math.max(1, settings.pomodoroMinutes || 25) * 60;
@@ -95,6 +101,8 @@ export function usePomodoroTimer({
 
   const statsRef = useRef(pomodoroStats);
   statsRef.current = pomodoroStats;
+  const historyRef = useRef(pomodoroHistory);
+  historyRef.current = pomodoroHistory;
   const tasksRef = useRef(pomodoroTasks);
   tasksRef.current = pomodoroTasks;
   const activeTaskIdRef = useRef(activeTaskId);
@@ -102,8 +110,16 @@ export function usePomodoroTimer({
   const cycleRef = useRef(cycleCount);
   cycleRef.current = cycleCount;
 
+  // Only sync duration when user edits durations in settings while idle (never wipe paused secondsLeft!)
+  const prevDurationsRef = useRef({ focusSec, shortSec, longSec });
   useEffect(() => {
-    if (!running && endTimeRef.current === null) {
+    const prev = prevDurationsRef.current;
+    const changed =
+      prev.focusSec !== focusSec ||
+      prev.shortSec !== shortSec ||
+      prev.longSec !== longSec;
+    prevDurationsRef.current = { focusSec, shortSec, longSec };
+    if (changed && !running && endTimeRef.current === null) {
       setSecondsLeft(getModeDuration(pomoMode));
     }
   }, [focusSec, shortSec, longSec, pomoMode, running, getModeDuration]);
@@ -115,7 +131,8 @@ export function usePomodoroTimer({
       endTimeRef.current = null;
 
       if (finishedMode === 'focus') {
-        const todayKey = getLocalDateKey();
+        const nowMs = Date.now();
+        const todayKey = getLocalDateKey(new Date(nowMs));
         const prevStats = statsRef.current;
         const focusMins = Math.max(1, Math.round(focusSec / 60));
         const nextStats: PomodoroStats = {
@@ -126,6 +143,19 @@ export function usePomodoroTimer({
           totalMinutes: prevStats.totalMinutes + focusMins,
         };
         onSavePomodoroStats(nextStats);
+
+        const activeTask = activeTaskIdRef.current
+          ? tasksRef.current.find((t) => t.id === activeTaskIdRef.current)
+          : undefined;
+        const sessionRecord: PomodoroSessionRecord = {
+          id: `ps-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+          dateStr: todayKey,
+          completedAt: nowMs,
+          durationMinutes: focusMins,
+          taskTitle: activeTask?.title || 'Tập trung tự do',
+          cycleNumber: cycleRef.current,
+        };
+        onSavePomodoroHistory([sessionRecord, ...historyRef.current]);
 
         if (activeTaskIdRef.current) {
           onSavePomodoroTasks(
@@ -152,7 +182,14 @@ export function usePomodoroTimer({
         onNotify('Hết giờ nghỉ — Sẵn sàng quay lại tập trung!');
       }
     },
-    [focusSec, getModeDuration, onNotify, onSavePomodoroStats, onSavePomodoroTasks]
+    [
+      focusSec,
+      getModeDuration,
+      onNotify,
+      onSavePomodoroHistory,
+      onSavePomodoroStats,
+      onSavePomodoroTasks,
+    ]
   );
 
   useEffect(() => {
@@ -190,12 +227,13 @@ export function usePomodoroTimer({
   const toggleStartPause = useCallback(() => {
     hapticTap('medium');
     if (running) {
-      if (endTimeRef.current) {
-        setSecondsLeft(
-          Math.max(1, Math.ceil((endTimeRef.current - Date.now()) / 1000))
-        );
-      }
+      const remaining = computeRemainingSecondsAfterPause(
+        endTimeRef.current,
+        Date.now(),
+        secondsLeft
+      );
       endTimeRef.current = null;
+      setSecondsLeft(remaining);
       setRunning(false);
     } else {
       endTimeRef.current = Date.now() + Math.max(1, secondsLeft) * 1000;

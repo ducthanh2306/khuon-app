@@ -22,6 +22,11 @@ import {
   extractSuggestedExpenseAmount,
 } from '../expenseEngine';
 import {
+  computeRemainingSecondsAfterPause,
+  formatPomodoroDayHeadline,
+  groupPomodoroHistoryByDay,
+} from '../pomodoroEngine';
+import {
   computeLineDiff,
   computeTextMetrics,
   deduplicateLines,
@@ -341,5 +346,53 @@ describe('Document Readers & Text Tools', () => {
     expect(extractSuggestedExpenseAmount('SĐT: 0912345678\nTổng thanh toán: 145.000đ')).toBe(145000);
     expect(extractSuggestedExpenseAmount('Cà phê sữa 35k')).toBe(35000);
     expect(extractSuggestedExpenseAmount('Không có số tiền')).toBeUndefined();
+  });
+
+  it('preserves remaining Pomodoro seconds on pause and groups session history by day', () => {
+    const endTime = 1000_000 + 1480 * 1000;
+    expect(computeRemainingSecondsAfterPause(endTime, 1000_000, 1500)).toBe(1480);
+    expect(computeRemainingSecondsAfterPause(null, 1000_000, 915)).toBe(915);
+
+    const refNow = new Date(2026, 11, 1, 15, 0, 0); // Dec 1, 2026
+    const groups = groupPomodoroHistoryByDay(
+      [
+        {
+          id: 'p1',
+          dateStr: '2026-12-01',
+          completedAt: new Date(2026, 11, 1, 9, 30).getTime(),
+          durationMinutes: 25,
+          taskTitle: 'Giải tích chương 3',
+          cycleNumber: 1,
+        },
+        {
+          id: 'p2',
+          dateStr: '2026-12-01',
+          completedAt: new Date(2026, 11, 1, 10, 5).getTime(),
+          durationMinutes: 25,
+          taskTitle: 'Giải tích chương 3',
+          cycleNumber: 2,
+        },
+        {
+          id: 'p3',
+          dateStr: '2026-11-30',
+          completedAt: new Date(2026, 10, 30, 20, 0).getTime(),
+          durationMinutes: 30,
+          taskTitle: 'Ôn Từ vựng N1',
+          cycleNumber: 1,
+        },
+      ],
+      refNow
+    );
+
+    expect(groups.length).toBe(2);
+    expect(groups[0].dateStr).toBe('2026-12-01');
+    expect(groups[0].sessionCount).toBe(2);
+    expect(groups[0].totalMinutes).toBe(50);
+    expect(groups[0].displayDate).toBe('Hôm nay (1/12)');
+    expect(formatPomodoroDayHeadline(groups[0])).toBe(
+      'Hoàn thành 2 phiên (50p) trong ngày 1/12'
+    );
+    expect(groups[0].sessions[0].id).toBe('p2');
+    expect(groups[1].displayDate).toBe('Hôm qua (30/11)');
   });
 });

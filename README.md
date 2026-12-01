@@ -24,7 +24,7 @@
 - Tái tạo bố cục đa cột khoa học (`ocrLayout`), giữ nguyên Việt/Anh/Nhật/Hàn/Trung, tự trích xuất `SĐT`, `EMAIL`, `MÃ / STK`, `URL`, và nhận diện tổng tiền hóa đơn (`extractSuggestedExpenseAmount`) để chuyển nhanh **`+ Ghi Chi tiêu`**.
 
 ### 4. `Thời gian` — Pomodoro · To-Do / No-Do · Chiến thuật Môn học
-- **Pomodoro chia sẻ toàn app (`usePomodoroTimer`):** Đếm ngược xuyên suốt các tab qua pill trên Header; thống kê phiên tập trung và chỉnh thời lượng.
+- **Pomodoro chia sẻ toàn app (`usePomodoroTimer`):** Đếm ngược xuyên suốt các tab qua pill trên Header, giữ nguyên thời gian khi Tạm dừng, tích hợp **Lịch sử & Thống kê theo ngày** (chạm để xem chi tiết từng phiên) và chỉnh thời lượng.
 - **To-Do / No-Do List & Chiến thuật Môn học:** Đẩy nhanh To-Do hoặc môn học (`25p`) thẳng vào phiên Pomodoro chỉ với 1 chạm.
 
 ### 5. `Chi tiêu` — Ngân sách, Hạn mức ngày & Biểu đồ Donut

@@ -35,12 +35,18 @@ import { FONTS, RADII, ThemePalette, scaleFont } from '../theme/tokens';
 import {
   AppSettings,
   PomodoroMode,
+  PomodoroSessionRecord,
   PomodoroStats,
   PomodoroTask,
   StudySubject,
   TimeListType,
   TimeTaskItem,
 } from '../types/app';
+import {
+  formatPomodoroDayHeadline,
+  formatSessionClockTime,
+  groupPomodoroHistoryByDay,
+} from '../engines/pomodoroEngine';
 import {
   POMODORO_MODE_META,
   PomodoroController,
@@ -59,6 +65,7 @@ interface TimeScreenProps {
   pomodoroTasks: PomodoroTask[];
   onSavePomodoroTasks: (tasks: PomodoroTask[]) => void;
   pomodoroStats: PomodoroStats;
+  pomodoroHistory: PomodoroSessionRecord[];
   timeTasks: TimeTaskItem[];
   onSaveTimeTasks: (tasks: TimeTaskItem[]) => void;
   subjects: StudySubject[];
@@ -74,6 +81,7 @@ export const TimeScreen = React.memo(function TimeScreen({
   pomodoroTasks,
   onSavePomodoroTasks,
   pomodoroStats,
+  pomodoroHistory,
   timeTasks,
   onSaveTimeTasks,
   subjects,
@@ -85,6 +93,7 @@ export const TimeScreen = React.memo(function TimeScreen({
   const {
     pomoMode,
     secondsLeft,
+    totalPhaseSec,
     progressPct,
     running,
     cycleCount,
@@ -105,7 +114,25 @@ export const TimeScreen = React.memo(function TimeScreen({
 
   // Pomodoro Report & Config modals
   const [reportOpen, setReportOpen] = useState(false);
+  const [expandedHistoryDays, setExpandedHistoryDays] = useState<
+    Record<string, boolean>
+  >({});
   const [timerSettingsOpen, setTimerSettingsOpen] = useState(false);
+
+  const historyDayGroups = useMemo(
+    () => groupPomodoroHistoryByDay(pomodoroHistory),
+    [pomodoroHistory]
+  );
+
+  const openHistoryReportModal = () => {
+    hapticTap('light');
+    if (historyDayGroups[0]) {
+      setExpandedHistoryDays((prev) =>
+        Object.keys(prev).length > 0 ? prev : { [historyDayGroups[0].dateStr]: true }
+      );
+    }
+    setReportOpen(true);
+  };
   const [cfgFocusMin, setCfgFocusMin] = useState(
     String(settings.pomodoroMinutes || 25)
   );
@@ -382,10 +409,7 @@ export const TimeScreen = React.memo(function TimeScreen({
               </View>
               <View style={styles.pomoTopBtns}>
                 <Pressable
-                  onPress={() => {
-                    hapticTap('light');
-                    setReportOpen(true);
-                  }}
+                  onPress={openHistoryReportModal}
                   style={[
                     styles.pomoMiniBtn,
                     { backgroundColor: theme.surface, borderColor: theme.border },
@@ -393,7 +417,7 @@ export const TimeScreen = React.memo(function TimeScreen({
                 >
                   <BarChart3 size={13} color={theme.ink} />
                   <Text style={[styles.pomoMiniBtnText, { color: theme.ink }]}>
-                    THỐNG KÊ
+                    LỊCH SỬ
                   </Text>
                 </Pressable>
                 <Pressable
@@ -502,7 +526,11 @@ export const TimeScreen = React.memo(function TimeScreen({
                       { color: modeStyle.cardBg },
                     ]}
                   >
-                    {running ? 'TẠM DỪNG' : 'BẮT ĐẦU'}
+                    {running
+                      ? 'TẠM DỪNG'
+                      : secondsLeft < totalPhaseSec
+                        ? 'TIẾP TỤC'
+                        : 'BẮT ĐẦU'}
                   </Text>
                 </Pressable>
 
@@ -1261,28 +1289,34 @@ export const TimeScreen = React.memo(function TimeScreen({
         ) : null}
       </ScrollView>
 
-      {/* Pomodoro Report Modal */}
+      {/* Integrated Pomodoro History & Stats Modal */}
       <Modal
         visible={reportOpen}
-        animationType="fade"
+        animationType="slide"
         transparent
         onRequestClose={() => setReportOpen(false)}
       >
-        <View style={styles.modalOverlayCenter}>
+        <View style={styles.modalOverlayBottom}>
           <View
             style={[
-              styles.dialogCard,
-              { backgroundColor: theme.surface, borderColor: theme.border },
+              styles.modalSheet,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+                borderTopLeftRadius: RADII.lg,
+                borderTopRightRadius: RADII.lg,
+              },
             ]}
           >
             <View style={[styles.modalHeader, { borderBottomColor: theme.border }]}>
               <Text style={[styles.modalTitle, { color: theme.ink }]}>
-                BÁO CÁO TẬP TRUNG POMODORO
+                LỊCH SỬ &amp; THỐNG KÊ POMODORO
               </Text>
               <Pressable onPress={() => setReportOpen(false)} hitSlop={8}>
                 <X size={18} color={theme.ink} />
               </Pressable>
             </View>
+
             <View style={styles.reportGrid}>
               <View style={[styles.reportStat, { backgroundColor: theme.well, borderColor: theme.border }]}>
                 <Text style={[styles.reportNum, { color: theme.accent }]}>
@@ -1302,13 +1336,173 @@ export const TimeScreen = React.memo(function TimeScreen({
               </View>
               <View style={[styles.reportStat, { backgroundColor: theme.well, borderColor: theme.border }]}>
                 <Text style={[styles.reportNum, { color: theme.success }]}>
-                  {(pomodoroStats.totalMinutes / 60).toFixed(1)}h
+                  {pomodoroStats.totalMinutes >= 60
+                    ? `${(pomodoroStats.totalMinutes / 60).toFixed(1)}h`
+                    : `${pomodoroStats.totalMinutes}p`}
                 </Text>
                 <Text style={[styles.reportLbl, { color: theme.inkMuted }]}>
-                  TỔNG GIỜ FOCUS
+                  TỔNG FOCUS
                 </Text>
               </View>
             </View>
+
+            <ScrollView
+              style={styles.historyScroll}
+              contentContainerStyle={styles.historyListContent}
+            >
+              <Text style={[styles.fieldTag, { color: theme.inkMuted }]}>
+                NHẬT KÝ THEO NGÀY (CHẠM ĐỂ XEM CHI TIẾT)
+              </Text>
+
+              {historyDayGroups.length === 0 ? (
+                <View
+                  style={[
+                    styles.historyEmptyBox,
+                    { backgroundColor: theme.well, borderColor: theme.border },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.historyEmptyText,
+                      { color: theme.inkSecondary, fontFamily: theme.uiFontRegular },
+                    ]}
+                  >
+                    {pomodoroStats.totalSessions > 0
+                      ? `Bạn đã hoàn thành ${pomodoroStats.totalSessions} phiên (${pomodoroStats.totalMinutes}p) từ trước. Các phiên mới hoàn thành từ hôm nay sẽ tự động lưu chi tiết theo từng ngày tại đây.`
+                      : 'Chưa có phiên Pomodoro hoàn thành nào. Khi bạn chạy hết 1 phiên (hoặc hoàn thành sớm), hệ thống sẽ lưu lịch sử theo từng ngày tại đây.'}
+                  </Text>
+                </View>
+              ) : (
+                historyDayGroups.map((group) => {
+                  const isOpen = !!expandedHistoryDays[group.dateStr];
+                  return (
+                    <View
+                      key={group.dateStr}
+                      style={[
+                        styles.historyDayCard,
+                        { backgroundColor: theme.bg, borderColor: theme.border },
+                      ]}
+                    >
+                      <Pressable
+                        onPress={() => {
+                          hapticTap('light');
+                          setExpandedHistoryDays((prev) => ({
+                            ...prev,
+                            [group.dateStr]: !prev[group.dateStr],
+                          }));
+                        }}
+                        style={({ pressed }) => [
+                          styles.historyDayHeader,
+                          pressed && { backgroundColor: theme.well },
+                        ]}
+                      >
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <Text
+                            style={[
+                              styles.historyDayTag,
+                              { color: theme.accent },
+                            ]}
+                          >
+                            {group.displayDate}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.historyDaySummary,
+                              { color: theme.ink, fontFamily: theme.uiFontSemiBold },
+                            ]}
+                          >
+                            {formatPomodoroDayHeadline(group)}
+                          </Text>
+                        </View>
+
+                        <View style={styles.historyExpandBadge}>
+                          <Text style={[styles.historyExpandText, { color: theme.inkSecondary }]}>
+                            {isOpen ? 'Thu gọn' : 'Chi tiết'}
+                          </Text>
+                          {isOpen ? (
+                            <ChevronUp size={16} color={theme.inkSecondary} />
+                          ) : (
+                            <ChevronDown size={16} color={theme.inkSecondary} />
+                          )}
+                        </View>
+                      </Pressable>
+
+                      {isOpen ? (
+                        <View
+                          style={[
+                            styles.historyDetailList,
+                            { borderTopColor: theme.border, backgroundColor: theme.surface },
+                          ]}
+                        >
+                          {group.sessions.map((sess, idx) => (
+                            <View
+                              key={sess.id}
+                              style={[
+                                styles.historySessRow,
+                                idx > 0 && {
+                                  borderTopWidth: 1,
+                                  borderTopColor: theme.border,
+                                },
+                              ]}
+                            >
+                              <View
+                                style={[
+                                  styles.historyTimeChip,
+                                  { backgroundColor: theme.well },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.historyTimeText,
+                                    { color: theme.inkSecondary },
+                                  ]}
+                                >
+                                  {formatSessionClockTime(sess.completedAt)}
+                                </Text>
+                              </View>
+                              <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text
+                                  numberOfLines={2}
+                                  style={[
+                                    styles.historySessTitle,
+                                    { color: theme.ink, fontFamily: theme.uiFontMedium },
+                                  ]}
+                                >
+                                  {sess.taskTitle}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.historySessMeta,
+                                    { color: theme.inkMuted },
+                                  ]}
+                                >
+                                  Phiên #{sess.cycleNumber}
+                                </Text>
+                              </View>
+                              <View
+                                style={[
+                                  styles.historyDurPill,
+                                  { backgroundColor: theme.accentSoft },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.historyDurText,
+                                    { color: theme.accent },
+                                  ]}
+                                >
+                                  +{sess.durationMinutes}p
+                                </Text>
+                              </View>
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -2052,6 +2246,92 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.monoMedium,
     fontSize: 9.5,
     textAlign: 'center',
+  },
+  historyScroll: {
+    maxHeight: 390,
+  },
+  historyListContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 24,
+    gap: 10,
+  },
+  historyEmptyBox: {
+    borderWidth: 1,
+    borderRadius: RADII.xs,
+    padding: 14,
+  },
+  historyEmptyText: {
+    fontSize: 12.5,
+    lineHeight: 19,
+  },
+  historyDayCard: {
+    borderWidth: 1,
+    borderRadius: RADII.xs,
+    overflow: 'hidden',
+  },
+  historyDayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    gap: 10,
+  },
+  historyDayTag: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 10.5,
+    letterSpacing: 0.4,
+  },
+  historyDaySummary: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  historyExpandBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  historyExpandText: {
+    fontFamily: FONTS.monoMedium,
+    fontSize: 10.5,
+  },
+  historyDetailList: {
+    borderTopWidth: 1,
+  },
+  historySessRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  historyTimeChip: {
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  historyTimeText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
+  },
+  historySessTitle: {
+    fontSize: 12.5,
+  },
+  historySessMeta: {
+    fontFamily: FONTS.monoRegular,
+    fontSize: 10.5,
+    marginTop: 1,
+  },
+  historyDurPill: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  historyDurText: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 11,
+    fontVariant: ['tabular-nums'],
   },
   timerCfgBody: {
     padding: 16,

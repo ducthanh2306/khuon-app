@@ -50,6 +50,7 @@ import {
   AppSettings,
   ExpenseBudgetConfig,
   ExpenseEntry,
+  PomodoroSessionRecord,
   PomodoroStats,
   PomodoroTask,
   QrHistoryItem,
@@ -66,6 +67,7 @@ import {
   saveAppSettings,
   saveBudgetConfig,
   saveExpenses,
+  savePomodoroHistory,
   savePomodoroStats,
   savePomodoroTasks,
   saveQrHistory,
@@ -147,6 +149,7 @@ function AppShell() {
     totalSessions: 0,
     totalMinutes: 0,
   }));
+  const [pomodoroHistory, setPomodoroHistory] = useState<PomodoroSessionRecord[]>([]);
   const [timeTasks, setTimeTasks] = useState<TimeTaskItem[]>([]);
   const [studySubjects, setStudySubjects] = useState<StudySubject[]>([]);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>([]);
@@ -180,6 +183,7 @@ function AppShell() {
       setSavedBanks(data.savedBanks);
       setPomodoroTasks(data.pomodoroTasks);
       setPomodoroStats(data.pomodoroStats);
+      setPomodoroHistory(data.pomodoroHistory);
       setTimeTasks(data.timeTasks);
       setStudySubjects(data.studySubjects);
       setExpenses(data.expenses);
@@ -322,6 +326,14 @@ function AppShell() {
     savePomodoroStats(stats);
   }, []);
 
+  const handleSavePomodoroHistory = useCallback(
+    (records: PomodoroSessionRecord[]) => {
+      setPomodoroHistory(records);
+      savePomodoroHistory(records);
+    },
+    []
+  );
+
   const handleSaveTimeTasks = useCallback((items: TimeTaskItem[]) => {
     setTimeTasks(items);
     saveTimeTasks(items);
@@ -368,6 +380,11 @@ function AppShell() {
         if (Array.isArray(extraData.pomodoroTasks)) {
           handleSavePomodoroTasks(extraData.pomodoroTasks as PomodoroTask[]);
         }
+        if (Array.isArray(extraData.pomodoroHistory)) {
+          handleSavePomodoroHistory(
+            extraData.pomodoroHistory as PomodoroSessionRecord[]
+          );
+        }
         if (Array.isArray(extraData.timeTasks)) {
           handleSaveTimeTasks(extraData.timeTasks as TimeTaskItem[]);
         }
@@ -384,6 +401,7 @@ function AppShell() {
     },
     [
       handleSaveBanks,
+      handleSavePomodoroHistory,
       handleSavePomodoroTasks,
       handleSaveTimeTasks,
       handleSaveSubjects,
@@ -451,6 +469,8 @@ function AppShell() {
     onSavePomodoroTasks: handleSavePomodoroTasks,
     pomodoroStats,
     onSavePomodoroStats: handleSavePomodoroStats,
+    pomodoroHistory,
+    onSavePomodoroHistory: handleSavePomodoroHistory,
     onNotify: notify,
   });
 
@@ -585,6 +605,7 @@ function AppShell() {
                   pomodoroTasks={pomodoroTasks}
                   onSavePomodoroTasks={handleSavePomodoroTasks}
                   pomodoroStats={pomodoroStats}
+                  pomodoroHistory={pomodoroHistory}
                   timeTasks={timeTasks}
                   onSaveTimeTasks={handleSaveTimeTasks}
                   subjects={studySubjects}
@@ -712,6 +733,7 @@ function AppShell() {
                   extraBackupData={{
                     savedBanks,
                     pomodoroTasks,
+                    pomodoroHistory,
                     timeTasks,
                     studySubjects,
                     expenses,

@@ -203,6 +203,15 @@ export interface PomodoroStats {
   totalMinutes: number;
 }
 
+export interface PomodoroSessionRecord {
+  id: string;
+  dateStr: string; // YYYY-MM-DD local date
+  completedAt: number; // epoch ms
+  durationMinutes: number;
+  taskTitle: string;
+  cycleNumber: number;
+}
+
 export type TimeListType = 'todo' | 'noto';
 
 export interface TimeTaskItem {

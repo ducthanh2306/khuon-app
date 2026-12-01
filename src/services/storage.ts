@@ -5,6 +5,7 @@ import {
   ExpenseBudgetConfig,
   ExpenseEntry,
   NormalizerOptions,
+  PomodoroSessionRecord,
   PomodoroStats,
   PomodoroTask,
   QrHistoryItem,
@@ -31,6 +32,7 @@ const KEYS = {
   savedBanks: '@khuon/saved_banks_v1',
   pomodoroTasks: '@khuon/pomo_tasks_v1',
   pomodoroStats: '@khuon/pomo_stats_v1',
+  pomodoroHistory: '@khuon/pomo_history_v1',
   timeTasks: '@khuon/time_tasks_v1',
   studySubjects: '@khuon/study_subjects_v1',
   expenses: '@khuon/expenses_v1',
@@ -157,6 +159,15 @@ export async function savePomodoroStats(stats: PomodoroStats): Promise<void> {
   await AsyncStorage.setItem(KEYS.pomodoroStats, JSON.stringify(stats));
 }
 
+export async function savePomodoroHistory(
+  records: PomodoroSessionRecord[]
+): Promise<void> {
+  await AsyncStorage.setItem(
+    KEYS.pomodoroHistory,
+    JSON.stringify(records.slice(0, 500))
+  );
+}
+
 export async function saveTimeTasks(tasks: TimeTaskItem[]): Promise<void> {
   await AsyncStorage.setItem(KEYS.timeTasks, JSON.stringify(tasks.slice(0, 120)));
 }
@@ -183,6 +194,7 @@ export interface HydratedAppState {
   savedBanks: SavedBankAccount[];
   pomodoroTasks: PomodoroTask[];
   pomodoroStats: PomodoroStats;
+  pomodoroHistory: PomodoroSessionRecord[];
   timeTasks: TimeTaskItem[];
   studySubjects: StudySubject[];
   expenses: ExpenseEntry[];
@@ -213,6 +225,7 @@ export async function hydrateAppState(): Promise<HydratedAppState> {
       KEYS.savedBanks,
       KEYS.pomodoroTasks,
       KEYS.pomodoroStats,
+      KEYS.pomodoroHistory,
       KEYS.timeTasks,
       KEYS.studySubjects,
       KEYS.expenses,
@@ -270,6 +283,14 @@ export async function hydrateAppState(): Promise<HydratedAppState> {
       totalSessions: Number(rawStats.totalSessions || 0),
       totalMinutes: Number(rawStats.totalMinutes || 0),
     };
+
+    const parsedPomoHistory = safeParseJson<unknown>(
+      map.get(KEYS.pomodoroHistory),
+      []
+    );
+    const pomodoroHistory = Array.isArray(parsedPomoHistory)
+      ? (parsedPomoHistory as PomodoroSessionRecord[])
+      : [];
 
     const rawTimeTasks = map.get(KEYS.timeTasks);
     let timeTasks = SEED_TIME_TASKS;
@@ -331,6 +352,7 @@ export async function hydrateAppState(): Promise<HydratedAppState> {
       savedBanks,
       pomodoroTasks,
       pomodoroStats,
+      pomodoroHistory,
       timeTasks,
       studySubjects,
       expenses,
@@ -346,6 +368,7 @@ export async function hydrateAppState(): Promise<HydratedAppState> {
       savedBanks: [],
       pomodoroTasks: [],
       pomodoroStats: defaultPomoStats,
+      pomodoroHistory: [],
       timeTasks: SEED_TIME_TASKS,
       studySubjects: SEED_SUBJECTS,
       expenses: [],
